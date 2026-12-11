@@ -71,7 +71,60 @@ body {
 .dot:nth-child(2) { animation-delay: 0.2s; }
 .dot:nth-child(3) { animation-delay: 0.4s; }
 
+/* Cards and rows arriving. */
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.pop-in { animation: pop-in 0.32s cubic-bezier(0.2, 0.8, 0.3, 1.15) both; }
+
+/* The "answered" banner drops in from above with a small overshoot. */
+@keyframes banner-in {
+  0% { opacity: 0; transform: translateY(-24px) scale(0.96); }
+  60% { opacity: 1; transform: translateY(3px) scale(1.01); }
+  100% { opacity: 1; transform: none; }
+}
+.banner-in { animation: banner-in 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+
+/* Checkmark badges and status pills. */
+@keyframes badge-pop {
+  0% { transform: scale(0.4); }
+  70% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+.badge-pop { animation: badge-pop 0.28s ease-out both; }
+
+/* "Waiting for an answer" dot. */
+@keyframes pulse-amber {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(252, 211, 77, 0.7); }
+  50% { box-shadow: 0 0 0 7px rgba(252, 211, 77, 0); }
+}
+.pulse-amber { animation: pulse-amber 1.6s ease-in-out infinite; }
+
+/* The thank-you checkmark draws itself. The path is about 20 units long. */
+@keyframes check-draw { to { stroke-dashoffset: 0; } }
+.check-draw { stroke-dasharray: 24; stroke-dashoffset: 24; animation: check-draw 0.45s 0.2s ease-out forwards; }
+
+/* Confetti: plain spans, no images or scripts. The parent needs position and overflow hidden. */
+@keyframes confetti-fall {
+  0% { opacity: 0; transform: translate3d(0, -12px, 0) rotate(0deg); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--dx, 0px), 230px, 0) rotate(var(--rot, 360deg)); }
+}
+.confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.confetti i {
+  position: absolute;
+  top: 0;
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti-fall 1.7s cubic-bezier(0.2, 0.6, 0.4, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .rise, .flicker, .pulse-dot, .dot { animation: none; }
+  .rise, .flicker, .pulse-dot, .dot, .pop-in, .banner-in, .badge-pop, .pulse-amber { animation: none; }
+  .check-draw { animation: none; stroke-dashoffset: 0; }
+  .confetti { display: none; }
   html { scroll-behavior: auto; }
 }

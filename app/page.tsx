@@ -144,7 +144,6 @@ export default function Home() {
           <a href="#uses" className="transition hover:text-white">Use cases</a>
           <a href="#how" className="transition hover:text-white">How it works</a>
           <a href="#stack" className="transition hover:text-white">Stack</a>
-          <a href="#pricing" className="transition hover:text-white">Pricing</a>
         </nav>
         <div className="flex items-center gap-3">
           <ShareButton className="hidden sm:block" />
@@ -270,31 +269,6 @@ export default function Home() {
               {p}
             </span>
           ))}
-        </div>
-      </section>
-
-      {/* pricing */}
-      <section id="pricing" className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8">
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-xs font-medium uppercase tracking-[0.18em] text-heat">Pricing</p>
-          <span className="rounded-full border border-white/15 px-2 py-0.5 text-[10px] uppercase tracking-wider text-white/50">planned</span>
-        </div>
-        <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Two ways to grill.</h2>
-        <div className="mt-10 grid gap-5 md:grid-cols-2">
-          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-7">
-            <h3 className="text-lg font-semibold text-white/85">Bring your own keys</h3>
-            <p className="mt-3 text-5xl font-bold">
-              $10<span className="text-lg font-medium text-white/45">/mo</span>
-            </p>
-            <p className="mt-3 text-white/55">Planned pricing for teams that bring their own model keys.</p>
-          </div>
-          <div className="glow-card rounded-2xl border border-ember/30 bg-[#141110] p-7">
-            <h3 className="text-lg font-semibold text-heat">On-platform</h3>
-            <p className="mt-3 text-5xl font-bold">
-              $50<span className="text-lg font-medium text-white/45">/mo</span>
-            </p>
-            <p className="mt-3 text-white/55">Planned pricing with everything handled on the platform.</p>
-          </div>
         </div>
       </section>
 
