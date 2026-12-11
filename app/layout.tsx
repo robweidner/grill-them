@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Inter, Newsreader } from "next/font/google";
+import { BRANDS } from "@/lib/cloud/brand";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+// Display serif for the Please Clarify headings. Not preloaded, so the Grill Them page never downloads it.
+const newsreader = Newsreader({ subsets: ["latin"], style: ["normal", "italic"], variable: "--font-newsreader", display: "swap", preload: false });
 
-const title = "Grill Them: your AI grills them, not you";
-const description =
-  "Stop texting “what do you want?” Your AI asks one sharp question, they answer in one tap, and your agent keeps going. Try it in 5 seconds.";
+const { metaTitle: title, description } = BRANDS["grill-them"];
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://grillthem.app"),
@@ -22,7 +23,7 @@ export const viewport: Viewport = { themeColor: "#0b0a0a" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en" className={`${inter.variable} ${newsreader.variable}`}>
       <body className="font-sans antialiased">{children}</body>
     </html>
   );

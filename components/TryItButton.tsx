@@ -2,8 +2,14 @@
 import { trackBrandEvent, type BrandVariant } from "@/lib/cloud/brand";
 import { useState } from "react";
 
+// "light" is for the Please Clarify paper canvas. "dark" is the Grill Them default and must not change.
+const BUTTON = {
+  dark: "bg-fire text-white shadow-[0_12px_40px_-10px_rgba(255,77,31,0.9)] hover:brightness-110",
+  light: "bg-sage text-card shadow-[0_10px_30px_-14px_rgba(43,91,76,0.7)] hover:bg-[#234a3e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage",
+};
+
 // Creates the fixed-copy demo grill and drops the visitor straight onto its answer page.
-export default function TryItButton({ variant = "grill-them", className = "", label = "Try it now (5 sec)" }: { variant?: BrandVariant; className?: string; label?: string }) {
+export default function TryItButton({ variant = "grill-them", theme = "dark", className = "", label = "Try it now (5 sec)" }: { variant?: BrandVariant; theme?: "dark" | "light"; className?: string; label?: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -39,11 +45,11 @@ export default function TryItButton({ variant = "grill-them", className = "", la
         type="button"
         onClick={go}
         disabled={busy}
-        className={`${variant === "please-clarify" ? "bg-emerald-200 !text-slate-950" : "bg-fire shadow-[0_12px_40px_-10px_rgba(255,77,31,0.9)]"} rounded-full px-6 py-3 text-base font-semibold text-white transition hover:brightness-110 disabled:opacity-60 ${className}`}
+        className={`${BUTTON[theme]} rounded-full px-6 py-3 text-base font-semibold transition disabled:opacity-60 ${className}`}
       >
         {busy ? "Opening your question…" : label}
       </button>
-      {err && <span className="text-xs text-red-300" role="alert">{err}</span>}
+      {err && <span className={`text-xs ${theme === "light" ? "text-[#9b2c1d]" : "text-red-300"}`} role="alert">{err}</span>}
     </span>
   );
 }

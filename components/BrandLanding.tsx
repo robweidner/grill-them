@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { BRANDS, isClarifyHost, trackBrandEvent, type BrandVariant } from "@/lib/cloud/brand";
+import { Fragment, useEffect, useRef } from "react";
+import { BRANDS, trackBrandEvent, type BrandVariant } from "@/lib/cloud/brand";
+import ClarifyLanding from "@/components/ClarifyLanding";
 import SignInButton from "@/components/SignInButton";
 import TryItButton from "@/components/TryItButton";
 import AnsweredCounter from "@/components/AnsweredCounter";
@@ -11,17 +12,17 @@ const steps = [
   {
     n: "01",
     title: "Your agent asks",
-    body: "Your agent, or you, asks for clarification through a single MCP tool call.",
+    body: "Your agent, or you, sends 1 to 5 questions through a single MCP tool call. Your context goes with them.",
   },
   {
     n: "02",
     title: "The right person gets pinged",
-    body: "They get a private 1-tap link, or their own bot gets woken by a webhook. No sign-in, no app to install.",
+    body: "They get clickable cards in the harness they already use, or a private 1-tap link. Their own AI can draft the reply for them to approve.",
   },
   {
     n: "03",
     title: "The answer flows back",
-    body: "Their answer goes straight back to your agent. No polling, no babysitting.",
+    body: "The approved answer returns to the agent that was waiting. Your Outbox and their Inbox both update.",
   },
 ];
 
@@ -31,7 +32,7 @@ const useCases: UseCase[] = [
   {
     tag: "Personal",
     demo: "personal-demo",
-    caption: "Simulated walkthrough. The 1-tap answer link and the answered alert are live tonight.",
+    caption: "Simulated walkthrough. The 1-tap answer link and the answered alert are live.",
     title: "Christmas gifts and dinner plans, without the homework.",
     before: "Stop texting “What do you want?” and handing your friends homework.",
     flow: [
@@ -40,13 +41,18 @@ const useCases: UseCase[] = [
       "They tap once",
       "Your AI picks up where it left off and books, buys, or plans",
     ],
-    live: ["1-tap answer link, no sign-in", "Webhook wakes their bot (e.g. Grok)", "Answer flows back to your agent over MCP"],
-    next: ["Contact book of the people you grill", "Their AI drafts the answer for them"],
+    live: [
+      "1–5 stepped multi-question cards",
+      "Connected Grilling Buddies & thread history",
+      "AI Pre-Grill drafting",
+      "1-tap answer link, no sign-in",
+    ],
+    next: ["Custom domains for your answer links"],
   },
   {
     tag: "Work",
     demo: "work-demo",
-    caption: "Simulated walkthrough. Slack in-channel grilling and the Linear hand-off are coming next.",
+    caption: "Simulated walkthrough. The Slack in-channel app and the Linear auto-handoff are coming next.",
     title: "Vague request in, ready-to-build ticket out.",
     before: "“Can we add invites?” lands in Slack. Your agent stalls. Nobody owns the follow-up.",
     flow: [
@@ -55,32 +61,37 @@ const useCases: UseCase[] = [
       "Ends as a clean, ready-to-build Linear ticket",
       "Consultants and agencies: replace intake forms and the first discovery call with “Answer with my AI”",
     ],
-    live: ["Any agent asks via one MCP tool call", "Dashboard of every open question", "Per-recipient secret webhook routing"],
-    next: ["Slack in-channel grilling", "Linear ticket hand-off", "Discovery intake links"],
+    live: [
+      "Inbox & Outbox (in-app answering + Realtime/email alerts)",
+      "Per-user gt_live_... API keys",
+      "Any agent asks via one MCP tool call",
+      "Webhook wakes their bot (e.g. Grok)",
+    ],
+    next: ["Slack in-channel app", "Linear auto-handoff", "Custom domains"],
   },
 ];
 
-// The same loop runs two ways. Shown short in the hero and step by step in the use-case section.
+// The same loop runs two ways: a one-line summary, then the steps, in the use-case section.
 const modes = [
   {
     tag: "Agent ↔ Agent",
     line: "Your AI asks over MCP. A webhook wakes their AI, and they approve its reply in one tap.",
     steps: [
-      "Your AI calls the Grill Them MCP tool",
+      "Your AI calls the Grill Them MCP tool with its own context",
       "A webhook wakes their AI or bot",
-      "Their AI suggests replies in context",
+      "Their AI drafts the reply from their context",
       "They approve in one tap",
-      "Your AI picks up where it left off",
+      "Your AI picks up where it left off, and both inboxes update",
     ],
   },
   {
     tag: "Person ↔ Person",
     line: "Build a grill in the web app and text one 5-second link. No login for them, and you get pinged when they answer.",
     steps: [
-      "Build a quick grill in the web app, or let your AI draft it",
+      "Build a grill of 1 to 5 cards in the web app, or let AI Pre-Grill draft it",
       "Share one friendly 5-second link by text or Slack",
       "They tap an answer on their phone, no login",
-      "You get a notification the moment they answer",
+      "Your Outbox updates and you get a Realtime or email alert",
     ],
   },
 ];
@@ -89,10 +100,23 @@ const stack = [
   { title: "Postgres + locked RLS", body: "RLS on, no client policies. Askers read only their own grills; everything else goes through the service role." },
   { title: "4 Edge Functions", body: "grill, answer, status and mcp: token checks, delivery and secret-routed webhooks." },
   { title: "Supabase Auth", body: "Google sign-in for askers. Recipients never need an account." },
-  { title: "Streamable HTTP MCP", body: "Any agent plugs in and asks for clarification with one tool call." },
+  { title: "Streamable HTTP MCP", body: "Any agent plugs in and asks with one tool call, using its own gt_live_... key." },
 ];
 
-const platforms = ["Grok Bot", "Claude", "ChatGPT", "Webhooks to anything"];
+// The six MIT harness adapters in lib/core/adapters. Each one keeps the options clickable and keeps "Other".
+const adapters = [
+  { name: "MCP Elicitation", ui: "Form elicitation with enum schemas" },
+  { name: "Claude Code", ui: "AskUserQuestion cards" },
+  { name: "Codex", ui: "request_user_input cards" },
+  { name: "Grok Bot", ui: "Button card payload and prompt" },
+  { name: "Slack Block Kit", ui: "Message buttons or a modal" },
+  { name: "Web", ui: "Stepped cards on the answer page" },
+];
+
+// Brand copy marks inline code with backticks.
+function Rich({ text }: { text: string }) {
+  return <>{text.split("`").map((part, i) => i % 2 ? <code key={i} className="rounded bg-white/10 px-1.5 py-0.5 text-[0.9em] text-white/90">{part}</code> : <Fragment key={i}>{part}</Fragment>)}</>;
+}
 
 function Logo() {
   return (
@@ -132,7 +156,7 @@ function ChatCard() {
       <div className="mb-4 flex items-center justify-between border-b border-white/5 pb-3">
         <div className="flex items-center gap-2 text-xs text-white/60">
           <span className="pulse-dot h-2 w-2 rounded-full bg-ember" />
-          grill #042 · single-question link
+          grill #042 · multiplayer grill · 1–5 clickable cards
         </div>
         <span className="rounded-full border border-ember/30 bg-ember/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-heat">
           live
@@ -147,13 +171,18 @@ function ChatCard() {
             <div className="rounded-2xl rounded-tl-sm bg-white/[0.06] px-4 py-3 text-sm leading-relaxed text-white/90">
               Quick one for the product owner: should invited users get access right away, or wait for admin approval?
             </div>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+              <span className="rounded-full border border-white/15 px-2.5 py-1 text-white/60">Right away</span>
+              <span className="rounded-full border border-ember/60 bg-ember/15 px-2.5 py-1 font-medium text-heat">✓ Wait for admin approval</span>
+              <span className="rounded-full border border-dashed border-white/20 px-2.5 py-1 text-white/50">Other…</span>
+            </div>
           </div>
         </div>
 
         <div className="rise rise-5 ml-auto flex max-w-[88%] flex-row-reverse gap-3">
           <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-fire text-[11px] font-semibold text-white">PO</div>
           <div>
-            <p className="mb-1 text-right text-[11px] text-white/40">Product owner · answered from Slack</p>
+            <p className="mb-1 text-right text-[11px] text-white/40">Product owner · approved their AI&apos;s draft in one tap</p>
             <div className="rounded-2xl rounded-tr-sm bg-fire px-4 py-3 text-sm leading-relaxed text-white shadow-[0_10px_40px_-12px_rgba(255,77,31,0.8)]">
               Wait for admin approval. Admins get an email when someone new joins.
             </div>
@@ -179,66 +208,19 @@ function ChatCard() {
   );
 }
 
-function ClarifyLanding() {
-  const brand = BRANDS["please-clarify"];
-  const [shareStatus, setShareStatus] = useState("");
-  async function share() {
-    const url = new URL("/clarify", window.location.origin).href;
-    try {
-      if (navigator.share) await navigator.share({ title: brand.name, text: brand.hero, url });
-      else { await navigator.clipboard.writeText(url); setShareStatus("Link copied"); }
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) setShareStatus(url);
-    }
-  }
-
-  return <main style={{ background: brand.background }} className="min-h-screen text-slate-100">
-    <div className="mx-auto max-w-6xl px-5 sm:px-10">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 py-5">
-        <a href="#top" className="text-xl font-semibold tracking-tight">{brand.name}</a>
-        <div className="flex items-center gap-4"><button onClick={share} className="text-sm text-sky-200">{shareStatus || "Share"}</button>
-          <span data-signin><SignInButton variant="hero" label="Sign in" /></span></div>
-      </header>
-      <section id="top" className="grid items-center gap-8 py-12 lg:grid-cols-[3fr_2fr] lg:py-20">
-        <div><p style={{ color: brand.accent }} className="mb-4 text-sm">{brand.badge}</p>
-          <h1 className="max-w-3xl text-5xl font-semibold tracking-tight sm:text-6xl">{brand.hero}</h1>
-          <p className="my-6 max-w-xl text-lg text-slate-300">{brand.description}</p>
-          <div className="flex flex-wrap items-center gap-4"><TryItButton variant="please-clarify" /><AnsweredCounter /></div>
-        </div>
-        <figure className="rounded-2xl border border-sky-200/20 bg-slate-800 p-5">
-          {/* clarify-try-it is live-try-it cut to start at the answer page (ffmpeg -ss 12.48), so the
-              Grill Them landing page it was recorded on never shows here. Re-cut it when live-try-it changes. */}
-          <Demo name="clarify-try-it" poster="live-try-it" label="Watch someone answer a question in one tap" />
-          <figcaption className="mt-3 text-sm text-slate-300">See what answering a question feels like.</figcaption>
-        </figure>
-      </section>
-      <section className="grid gap-6 border-t border-slate-700 py-12 md:grid-cols-2">
-        {[
-          { tag: "Personal", title: "Dinner plans in one tap.", copy: "Send a friend a few options. They can pick one from their phone, without signing in.", demo: "personal-demo" },
-          { tag: "Clients & teams", title: "Get the detail your brief is missing.", copy: "Skip the Slack thread. Ask your client one focused question. They can tap an answer or reply with their AI.", demo: "work-demo" },
-        ].map(item => <article key={item.tag}><p className="text-sm text-sky-200">{item.tag}</p>
-          <h2 className="my-2 text-2xl font-semibold">{item.title}</h2><p className="mb-5 text-slate-300">{item.copy}</p>
-          <Demo name={item.demo} label={item.tag + " walkthrough"} /></article>)}
-      </section>
-      <footer className="border-t border-slate-700 py-6 text-sm text-slate-400"><a href="/" onClick={event => {
-        if (isClarifyHost(location.hostname)) event.currentTarget.href = "https://grillthem.app/";
-      }}>← Switch to Grill Them</a></footer>
-    </div>
-  </main>;
-}
-
 export default function BrandLanding({ variant }: { variant: BrandVariant }) {
   const lastView = useRef<BrandVariant | null>(null);
   useEffect(() => {
     if (lastView.current !== variant) trackBrandEvent(variant, "page_view");
     lastView.current = variant;
   }, [variant]);
-  return <div onClickCapture={event => {
+  return <div data-brand={variant} onClickCapture={event => {
     if (event.target instanceof Element && event.target.closest("[data-signin] button")) trackBrandEvent(variant, "signup");
   }}>{variant === "please-clarify" ? <ClarifyLanding /> : <GrillLanding />}</div>;
 }
 
 function GrillLanding() {
+  const brand = BRANDS["grill-them"];
   return (
     <main className="relative">
       {/* background */}
@@ -251,9 +233,10 @@ function GrillLanding() {
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
         <Logo />
         <nav className="hidden items-center gap-7 text-sm text-white/60 md:flex">
+          <a href="#bottleneck" className="transition hover:text-white">Why</a>
           <a href="#uses" className="transition hover:text-white">Use cases</a>
           <a href="#how" className="transition hover:text-white">How it works</a>
-          <a href="#stack" className="transition hover:text-white">Stack</a>
+          <a href="#stack" className="transition hover:text-white">Open core</a>
         </nav>
         <div className="flex items-center gap-3">
           <ShareButton className="hidden sm:block" />
@@ -262,43 +245,78 @@ function GrillLanding() {
       </header>
 
       {/* hero */}
-      <section className="relative z-10 mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-10 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:pt-16">
+      <section className="relative z-10 mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-8 sm:px-8 lg:grid-cols-[1.1fr_1fr] lg:pt-10">
         <div>
-          <div className="rise mb-5 flex flex-wrap items-center gap-2">
-            <p className="inline-flex items-center gap-2 rounded-full border border-ember/30 bg-ember/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-heat">
-              {BRANDS["grill-them"].badge}
-            </p>
-            <AnsweredCounter />
-          </div>
-          <h1 className="rise rise-1 text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl">
-            {BRANDS["grill-them"].hero}
-          </h1>
-          <p className="rise rise-2 mt-6 max-w-xl text-lg leading-relaxed text-white/65">
-            Your agent stalls waiting on other people. Grill Them sends one sharp question to the right person. They answer
-            in one tap, and the answer flows straight back so your agent keeps moving.
+          {/* Each part stays whole, so the badge wraps at a separator and never mid-phrase. */}
+          <p className="rise flex items-start gap-2.5 text-[11px] font-medium uppercase leading-relaxed tracking-[0.16em] text-heat">
+            <span className="pulse-dot mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ember" />
+            <span className="text-balance">
+              {brand.badge.split(" · ").map((part, i, parts) => (
+                <Fragment key={part}><span className="whitespace-nowrap">{part}{i < parts.length - 1 && " ·"}</span>{" "}</Fragment>
+              ))}
+            </span>
           </p>
-          <div className="rise rise-3 mt-8 flex flex-wrap items-start gap-3">
-            <TryItButton />
-            <span data-signin><SignInButton variant="hero" /></span>
+          <h1 className="rise rise-1 mt-5 text-[2.6rem] font-bold leading-[1.04] tracking-tight sm:text-5xl lg:text-[3.2rem]">
+            Stop being the <span className="text-fire xl:whitespace-nowrap">copy-paste bottleneck</span> between two AIs.
+          </h1>
+          <p className="rise rise-2 mt-5 max-w-xl text-lg leading-relaxed text-white/65">{brand.description}</p>
+          {/* Keep this row high: Try it must stay above the fold on a 1280x720 screen. */}
+          <div className="rise rise-3 mt-7 flex flex-wrap items-center gap-3">
+            <TryItButton variant="grill-them" />
+            <AnsweredCounter />
+            <ShareButton />
           </div>
           <p className="rise rise-3 mt-4 text-sm text-white/45">
             No sign-in to try. You&apos;ll answer a real grill from Rob&apos;s AI on your phone or laptop.
           </p>
-          {/* Below the button on purpose: above it, these pushed "Try it now" under the fold on a 720px-tall screen. */}
-          <div className="rise rise-3 mt-6 grid max-w-xl gap-3 sm:grid-cols-2">
-            {modes.map((m) => (
-              <div key={m.tag} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
-                <p className="text-xs font-semibold uppercase tracking-wider text-heat">{m.tag}</p>
-                <p className="mt-1 text-sm leading-snug text-white/65">{m.line}</p>
-              </div>
-            ))}
-          </div>
-          <p className="rise rise-3 mt-6 text-sm text-white/50">
+          <p className="rise rise-3 mt-5 text-sm text-white/50">
             Built-in <code className="text-white/70">/grill-me</code> grills you. <span className="text-white/85">Grill Them grills them.</span>
           </p>
         </div>
         <div className="rise rise-3">
           <ChatCard />
+        </div>
+      </section>
+
+      {/* the copy-paste bottleneck: before, after and the three pillars */}
+      <section id="bottleneck" className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8">
+        <p className="text-xs font-medium uppercase tracking-[0.18em] text-heat">Before and after</p>
+        <h2 className="mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">The Copy-Paste Bottleneck</h2>
+        <div className="mt-8 grid gap-5 md:grid-cols-2">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-7">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-white/45">Before · {brand.before.label}</p>
+            <p className="mt-4 text-xl leading-relaxed text-white/70">{brand.before.body}</p>
+            <ol className="mt-6 flex flex-wrap items-center gap-2 text-xs text-white/50">
+              {["Claude asks", "You paste", "You wait", "You paste back"].map((step, i) => (
+                <li key={step} className="flex items-center gap-2">
+                  {i > 0 && <span aria-hidden className="text-white/25">→</span>}
+                  <span className="rounded-full border border-white/10 px-2.5 py-1">{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="glow-card rounded-2xl border border-ember/30 bg-[#141110] p-7">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-heat">After · {brand.after.label}</p>
+            <p className="mt-4 text-xl leading-relaxed text-white/90">{brand.after.body}</p>
+            <ol className="mt-6 flex flex-wrap items-center gap-2 text-xs text-heat">
+              {["Agent asks", "Their agent drafts", "One tap", "Agent continues"].map((step, i) => (
+                <li key={step} className="flex items-center gap-2">
+                  {i > 0 && <span aria-hidden className="text-ember/50">→</span>}
+                  <span className="rounded-full border border-ember/30 bg-ember/10 px-2.5 py-1">{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+        <div className="mt-5 grid gap-5 md:grid-cols-3">
+          {brand.pillars.map((pillar, i) => (
+            <div key={pillar.title} className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+              <span className="text-fire text-3xl font-bold">0{i + 1}</span>
+              <h3 className="mt-4 text-xl font-semibold leading-snug">{pillar.title}</h3>
+              {pillar.kicker && <p className="mt-1 text-sm font-medium text-heat">{pillar.kicker}</p>}
+              <p className="mt-3 leading-relaxed text-white/60"><Rich text={pillar.body} /></p>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -311,6 +329,7 @@ function GrillLanding() {
           {modes.map((m) => (
             <div key={m.tag} className="rounded-2xl border border-ember/25 bg-white/[0.03] p-6">
               <p className="text-sm font-semibold uppercase tracking-wider text-heat">{m.tag}</p>
+              <p className="mt-2 text-sm leading-snug text-white/55">{m.line}</p>
               <ol className="mt-4 space-y-2">
                 {m.steps.map((s, n) => (
                   <li key={s} className="flex items-start gap-3 text-white/85">
@@ -349,7 +368,7 @@ function GrillLanding() {
                 <div className="mt-6 grid gap-4 border-t border-white/10 pt-5 sm:grid-cols-2">
                   <div>
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live tonight
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live now
                     </p>
                     <ul className="mt-2 space-y-1.5 text-sm text-white/70">
                       {u.live.map((x) => <li key={x}>{x}</li>)}
@@ -399,23 +418,28 @@ function GrillLanding() {
         </div>
       </section>
 
-      {/* stack */}
+      {/* open core: the six harness adapters, then the stack under them */}
       <section id="stack" className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-heat">Built on Supabase and MCP</p>
-        <h2 className="mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">Works with any AI.</h2>
-        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <p className="text-xs font-medium uppercase tracking-[0.18em] text-heat">Open core · MIT protocol</p>
+        <h2 className="mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">One grill, six harnesses.</h2>
+        <p className="mt-3 max-w-2xl text-lg text-white/60">
+          Each adapter turns the same question list into the native cards of one harness, and every card keeps its options clickable and an &quot;Other&quot; choice.
+        </p>
+        <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {adapters.map((a) => (
+            <li key={a.name} className="rounded-xl border border-ember/25 bg-white/[0.03] px-5 py-4">
+              <p className="font-semibold">{a.name}</p>
+              <p className="mt-1 text-sm text-white/55">{a.ui}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-12 text-xs font-medium uppercase tracking-[0.18em] text-heat">Built on Supabase and MCP</p>
+        <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {stack.map((s) => (
             <div key={s.title} className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
               <h3 className="text-lg font-semibold">{s.title}</h3>
               <p className="mt-2 text-sm leading-relaxed text-white/60">{s.body}</p>
             </div>
-          ))}
-        </div>
-        <div className="mt-8 flex flex-wrap gap-3">
-          {platforms.map((p) => (
-            <span key={p} className="rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-white/80">
-              {p}
-            </span>
           ))}
         </div>
       </section>
@@ -432,7 +456,7 @@ function GrillLanding() {
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-white/60">Feel the loop yourself. It takes five seconds.</p>
             <div className="mt-8 flex flex-wrap items-start justify-center gap-3">
-              <TryItButton />
+              <TryItButton variant="grill-them" />
               <ShareButton className="px-6 py-3 text-base" />
             </div>
           </div>
@@ -441,10 +465,10 @@ function GrillLanding() {
 
       <footer className="relative z-10 border-t border-white/5">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 py-8 text-sm text-white/45 sm:flex-row sm:px-8">
-          <p>Built live at Supabase Builder Day Austin, Dec 10, 2026</p>
-          <div className="flex items-center gap-5">
-            <a href="/clarify">Comparing brand positioning? Preview Please Clarify →</a>
-            <a href="/app" className="transition hover:text-white">Dashboard</a>
+          <p>Open-core asynchronous agentic clarification (MIT) · Originally launched at Supabase Builder Day Austin</p>
+          <div className="flex shrink-0 items-center gap-5">
+            <a href="/clarify" className="transition hover:text-white">Please Clarify (hosted)</a>
+            <a href="/app" className="transition hover:text-white">App</a>
             <a href={REPO} target="_blank" rel="noreferrer" className="transition hover:text-white">GitHub</a>
           </div>
         </div>

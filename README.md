@@ -1,10 +1,19 @@
 # Grill Them
 
-**Your AI grills them, not you.**
+**Stop being the copy-paste bottleneck between two AIs.**
 
-Agents stall when they need an answer from another person. Grill Them sends one sharp question to the right person. They answer in one tap, and the answer goes straight back to your agent.
+Grill Them is open-core asynchronous agentic clarification. Your AI asks with your context. Their AI drafts with theirs. Each of you approves in one tap. The answer returns to the agent that was waiting, and both inboxes update.
 
-Built live at Supabase Builder Day Austin, December 10, 2026.
+This repository holds two products.
+
+| Product | URL | Audience |
+| --- | --- | --- |
+| **Grill Them** | https://grillthem.app | Developers. This is the open-source core: the MIT protocol, the MCP server, six harness adapters, webhooks, and a multiplayer version of `/grill-me`. |
+| **Please Clarify** | https://grillthem.app/clarify | Professionals and families. This is the hosted version. The web link is live. iMessage (through Photon), WhatsApp, email, and phone contacts are planned. |
+
+The same page also serves Please Clarify at `/?brand=clarify` and on a `pleaseclarify.*` domain. The Please Clarify page does not name Grill Them, except in one small footer link.
+
+Grill Them launched at Supabase Builder Day Austin on December 10, 2026.
 
 ## 10-second demo
 
@@ -12,19 +21,25 @@ Built live at Supabase Builder Day Austin, December 10, 2026.
 2. Tap **Try it now (5 sec)**. A demo question from "Rob's AI" opens (a Christmas BBQ plan).
 3. Pick an answer, adjust it if you like, and tap **Send answer**.
 
-The "answered tonight" counter on the landing page updates live (`GET /api/status?count=1`, polled every 5 seconds).
+The "answered so far" counter on the landing page updates live (`GET /api/status?count=1`, polled every 5 seconds). It counts every answer since launch.
 
-Sign in with Google to open the dashboard at https://grillthem.app/app. There you can send your own grills, copy a ready-to-paste message, and see a banner when a friend answers.
+Sign in with Google to open the Clarification Hub at https://grillthem.app/app. There you can build a grill of 1 to 5 questions, answer the grills that other people sent to you, and see a banner when someone answers.
 
-## What works tonight
+## What v2 ships
 
 | Piece | Status |
 | --- | --- |
-| Public answer page `/a/<id>?t=<token>`: no sign-in, two-tap confirm, brand-neutral | Live |
-| Asker dashboard `/app` (Google sign-in, live polling, "got back to you" banner, expired badges) | Live |
+| Multi-question grills: 1 to 5 stepped cards on the answer page. Each card has clickable options and an "Other" choice. | Live |
+| Six harness adapters in `lib/core/adapters` (MIT, no dependencies): MCP Elicitation, Claude Code, Codex, Grok Bot, Slack Block Kit, Web | Live |
+| Clarification Hub `/app`: Outbox, Inbox (you answer in the app), Buddies with thread history, Connect | Live |
+| Alerts when someone answers: Supabase Realtime in the app, and email | Live |
+| Per-user `gt_live_...` API keys for the MCP server and the API | Live |
+| AI Pre-Grill drafting: AI writes the first draft of your questions | Live |
+| Public answer page `/a/<id>?t=<token>`: no sign-in, brand-neutral | Live |
 | MCP server: `ask_for_clarification`, `get_clarification` | Live |
-| Per-recipient webhooks routed through `WEBHOOK_<SLUG>` secrets (for example, waking a Grok bot) | Live |
-| Slack in-channel grilling, Linear ticket hand-off, a contact book, "their AI drafts the answer" | Vision (shown on the landing page as "Coming next") |
+| Per-recipient webhooks routed through `WEBHOOK_<SLUG>` secrets (for example, a webhook that wakes a Grok bot) | Live |
+| Please Clarify landing page `/clarify` and the brand funnel comparison `/clarify/stats` | Live |
+| Slack in-channel app, Linear auto-handoff, custom domains | Coming next |
 
 ## Architecture
 

@@ -6,6 +6,19 @@
   --color-ember: #ff6a1a;
   --color-flame: #ff3d1f;
   --color-heat: #ffb347;
+
+  /* Please Clarify: warm paper. Mirrored in CLARIFY_PALETTE (lib/cloud/brand.ts). */
+  --font-display: var(--font-newsreader), ui-serif, Georgia, "Times New Roman", serif;
+  --color-paper: #faf6ee;
+  --color-card: #fffdf8;
+  --color-oat: #f3ece0;
+  --color-ink: #1f1b16;
+  --color-walnut: #5c5347;
+  --color-hairline: #e5dccb;
+  --color-sage: #2b5b4c;
+  --color-ochre: #b86b22;
+  /* Ochre reaches only 3.8:1 on paper. Small text uses this deeper tone (6:1). */
+  --color-ochre-deep: #8a4b12;
 }
 
 html { scroll-behavior: smooth; }
@@ -14,6 +27,19 @@ body {
   background: #0b0a0a;
   color: #f5f1ee;
   overflow-x: hidden;
+}
+
+/* The Please Clarify landing sits on paper, so the page behind it (overscroll, short screens) must match. */
+body:has([data-brand="please-clarify"]) {
+  background: #faf6ee;
+  color: #1f1b16;
+}
+
+/* Soft morning light behind the Please Clarify hero. */
+.sunlit {
+  background:
+    radial-gradient(60% 55% at 78% 0%, rgba(184, 107, 34, 0.13), transparent 70%),
+    radial-gradient(45% 40% at 8% 6%, rgba(43, 91, 76, 0.07), transparent 70%);
 }
 
 .text-fire {
