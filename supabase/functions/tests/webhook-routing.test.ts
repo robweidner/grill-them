@@ -8,6 +8,7 @@ import {
   outbound,
   outside,
   reset,
+  settle,
   tables,
   tool,
 } from "./harness.ts";
@@ -30,6 +31,7 @@ Deno.test("a caller with no credential cannot reach a function-secret webhook", 
   assertEquals(res.status, 201, "status");
   assertEquals(res.json.webhook_source, "none", "webhook_source");
   assert(!("webhook_status" in res.json), "no webhook_status in the reply");
+  await settle();
   assertEquals(outbound.length, 0, "requests that reached the capture endpoint");
   assertEquals(tables.grills.length, 1, "clarifications created");
 });
@@ -40,6 +42,7 @@ Deno.test("the same holds through the MCP tool, and the result says that no webh
   assertEquals(res.isError, false, "isError");
   assertEquals(res.data.webhook_source, "none", "webhook_source");
   assert(String(res.data.next).startsWith("No webhook was called."), `next says no webhook: ${res.data.next}`);
+  await settle();
   assertEquals(outbound.length, 0, "requests that reached the capture endpoint");
 });
 
@@ -79,14 +82,24 @@ Deno.test("the MCP result says that the webhook accepted the clarification only 
   assert(String(failed.data.next).startsWith("The recipient's webhook did not accept"), `next: ${failed.data.next}`);
 });
 
-Deno.test("an account with a key reaches the webhook of its own contact", async () => {
+// This test proves the route only. It does not prove a delivery, and it passes when every contact delivery fails.
+// A contact webhook must be a public https address, and the connection is pinned to the address that passed
+// that check (_shared/webhook.ts). A receiver on this machine has no such address, so no local receiver can
+// take a delivery unless the check is made weaker. Prove one delivery on a test project with a public receiver.
+Deno.test("an account with a key is routed to the webhook of its own contact, and not to the function secret", async () => {
   const { memberKey } = await setup();
-  addContact(MEMBER, "grok", { channel_type: "webhook", webhook_url: "https://bot.example.com/in" });
+  addContact(MEMBER, "grok", {
+    channel_type: "webhook",
+    webhook_url: "https://bot.example.com/in",
+    webhook_secret: "contact-secret",
+  });
   const res = await create(ask, { authorization: "Bearer " + memberKey });
   assertEquals(res.status, 201, "status");
   assertEquals(res.json.webhook_source, "buddy", "webhook_source");
-  // The test runs with no network, so the pinned connection to the contact fails. The attempt is the proof.
+  assertEquals(res.json.webhook_auth, "bearer", "webhook_auth: the secret of the contact is used");
+  // The test runs with no network, so the lookup of the contact's host fails before any connection.
   assertEquals(res.json.webhook_status, "failed", "webhook_status");
+  await settle();
   assertEquals(outbound.length, 0, "requests that reached the function-secret capture endpoint");
 });
 
@@ -95,6 +108,7 @@ Deno.test("an account that is not an operator cannot reach a function-secret web
   const res = await create(ask, { authorization: "Bearer " + memberKey });
   assertEquals(res.status, 201, "status");
   assertEquals(res.json.webhook_source, "none", "webhook_source");
+  await settle();
   assertEquals(outbound.length, 0, "requests that reached the capture endpoint");
 });
 
@@ -104,5 +118,6 @@ Deno.test("the demo still creates a clarification", async () => {
   assertEquals(res.status, 201, "status");
   assertEquals(res.json.webhook_source, "none", "webhook_source");
   assert(typeof res.json.answer_page_url === "string", "answer_page_url");
+  await settle();
   assertEquals(outbound.length, 0, "requests that reached the capture endpoint");
 });

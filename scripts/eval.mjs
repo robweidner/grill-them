@@ -31,6 +31,13 @@
  * hour gets 429. EVAL_CREATE_LIMIT=1 adds a last check that creates until the
  * service refuses. After that check the address must wait up to one hour.
  * Use it on a test service only.
+ *
+ * The two create-limit columns are each requested alone. With the publishable
+ * key the anonymous role has no grant on the table, so no column there can
+ * succeed as a control. That refusal counts only when the database made it.
+ * EVAL_SESSION_TOKEN adds the signed-in checks: the access token of a signed-in
+ * test account reads one allowed column as the control, and then each of the
+ * two columns must be refused. The script never prints the token.
  */
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
@@ -48,6 +55,9 @@ const WEBHOOK_LABEL = process.env.EVAL_WEBHOOK_LABEL || "grok";
 const CREATE_LIMIT_CHECK = process.env.EVAL_CREATE_LIMIT === "1";
 // The two columns that hold the create limits. No reply may carry them.
 const LIMIT_COLUMNS = ["caller_hash", "emailed"];
+// A column of the same table that a signed-in account may read. It is the control for the two above.
+const ALLOWED_COLUMN = "id";
+const SESSION_TOKEN = process.env.EVAL_SESSION_TOKEN || "";
 
 const MARKER = `eval-${Date.now().toString(36)}`;
 const DEMO_QUESTION = "Charcoal, gas, or pellet for your Christmas grill?";
@@ -1015,21 +1025,58 @@ async function main() {
   }
 
   {
-    const res = await hit("GET", `${SB_URL}/rest/v1/grills?select=${LIMIT_COLUMNS.join(",")}`, {
-      headers: {
-        apikey: PUBLISHABLE,
-        authorization: `Bearer ${PUBLISHABLE}`,
-        accept: "application/json",
-      },
-    });
-    const pass = !res.error && (res.status === 401 || res.status === 403) && !Array.isArray(res.json);
-    record(
-      "anon REST cannot read the create-limit columns",
-      `GET /rest/v1/grills?select=${LIMIT_COLUMNS.join(",")} (publishable key)`,
-      res,
-      pass,
-      pass ? `${res.status} ${snippet(res.json?.message || res.json?.code || jsonError(res) || "blocked", 80)}` : snippet(res.text),
-    );
+    // One column in each request, on one request path for the control and for the two refusals.
+    const readColumn = (column, token) =>
+      hit("GET", `${SB_URL}/rest/v1/grills?select=${column}&limit=1`, {
+        headers: { apikey: PUBLISHABLE, authorization: `Bearer ${token}`, accept: "application/json" },
+      });
+    // The database refuses a column with the code 42501. A gateway that refuses the key answers
+    // with no such code, so a bad key cannot pass as a refusal.
+    const refusedByDatabase = (res) =>
+      !res.error &&
+      (res.status === 401 || res.status === 403) &&
+      !Array.isArray(res.json) &&
+      (res.json?.code === "42501" || /permission denied/i.test(String(res.json?.message ?? "")));
+    const refusal = (res) => `${res.status} ${snippet(res.json?.message || res.json?.code || "refused", 80)}`;
+
+    for (const column of LIMIT_COLUMNS) {
+      const res = await readColumn(column, PUBLISHABLE);
+      const pass = refusedByDatabase(res);
+      record(
+        `anon REST cannot read the create-limit column ${column}`,
+        `GET /rest/v1/grills?select=${column} (publishable key)`,
+        res,
+        pass,
+        pass ? refusal(res) : `not a refusal by the database: ${snippet(res.text)}`,
+      );
+    }
+
+    if (SESSION_TOKEN) {
+      const control = await readColumn(ALLOWED_COLUMN, SESSION_TOKEN);
+      const works = !control.error && control.status === 200 && Array.isArray(control.json);
+      record(
+        "signed-in REST reads an allowed column of grills (control)",
+        `GET /rest/v1/grills?select=${ALLOWED_COLUMN} (session token)`,
+        control,
+        works,
+        works ? `200 with ${control.json.length} row(s)` : snippet(control.text),
+      );
+      for (const column of LIMIT_COLUMNS) {
+        const res = await readColumn(column, SESSION_TOKEN);
+        const pass = works && refusedByDatabase(res);
+        record(
+          `signed-in REST cannot read the create-limit column ${column}`,
+          `GET /rest/v1/grills?select=${column} (session token)`,
+          res,
+          pass,
+          pass
+            ? refusal(res)
+            : works
+              ? `not a refusal by the database: ${snippet(res.text)}`
+              : "the control read failed, so this result proves nothing",
+        );
+      }
+    }
   }
 
   let multiGrill = null;
@@ -1418,6 +1465,9 @@ async function main() {
   }
   console.log("");
   console.log(`${rows.length - failed.length} passed, ${failed.length} failed, ${rows.length} total`);
+  if (!SESSION_TOKEN) {
+    console.log("Not run: the signed-in checks on the create-limit columns. Set EVAL_SESSION_TOKEN to run them.");
+  }
   if (failed.length) {
     console.log("");
     console.log("Failures:");

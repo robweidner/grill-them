@@ -33,8 +33,9 @@ Deno.env.set("FORWARD_SECRET", FORWARD_SECRET);
 // The functions hand work that outlives the reply to the runtime. Tests wait for it with settle().
 // deno-lint-ignore no-explicit-any
 (globalThis as any).EdgeRuntime = { waitUntil: (task: Promise<unknown>) => background.push(task) };
+// Background work can start more background work, so settle() repeats until the list stays empty.
 export async function settle() {
-  await Promise.all(background.splice(0));
+  while (background.length) await Promise.all(background.splice(0));
 }
 
 export function reset() {

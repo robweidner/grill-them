@@ -57,6 +57,27 @@ function assertRefused(res: Awaited<ReturnType<typeof create>>, words: string) {
 
 const mailSent = () => outbound.filter((request) => request.url.startsWith("https://api.resend.com/")).length;
 
+// Runs the work with the clock stopped at one time. `new Date()` and `Date.now()` both give that time.
+async function atTime<T>(iso: string, work: () => Promise<T>): Promise<T> {
+  const RealDate = Date;
+  const fixed = RealDate.parse(iso);
+  class FixedDate extends RealDate {
+    // deno-lint-ignore no-explicit-any
+    constructor(...args: any[]) {
+      super(...((args.length ? args : [fixed]) as [number]));
+    }
+    static override now() {
+      return fixed;
+    }
+  }
+  globalThis.Date = FixedDate as DateConstructor;
+  try {
+    return await work();
+  } finally {
+    globalThis.Date = RealDate;
+  }
+}
+
 Deno.test("a caller with no credential creates up to the limit, then gets 429 with a reason and a retry time", async () => {
   setup({ CREATE_LIMIT_ANONYMOUS: "3" });
   await createTimes(3, ask, forwarded(HOME));
@@ -188,17 +209,34 @@ Deno.test("an IPv4 address counts alone, and an IPv6 address counts with its /64
   assertEquals((await create(ask, forwarded("2001:db8:1:3::1"))).status, 201, "another /64 is not affected");
 });
 
-Deno.test("the stored hash is not the address, and it changes each UTC day", async () => {
+Deno.test("the stored hash is not the address, and it changes with the UTC day and with the secret", async () => {
+  // The clock stands still at a date that is not today. Every hash below is made for that date,
+  // so only the address, the day and the secret can make two hashes differ.
+  const NOON = "2031-03-04T12:00:00Z";
+  const day = new Date(NOON);
   setup();
-  await createTimes(1, ask, forwarded(HOME));
+  await atTime(NOON, () => createTimes(1, ask, forwarded(HOME)));
   const stored = String(tables.grills[0].caller_hash);
   assert(/^[0-9a-f]{64}$/.test(stored), `the stored value is a hash: ${stored}`);
   assert(!JSON.stringify(tables.grills[0]).includes(HOME), "the row does not hold the address");
-  const day = new Date("2026-12-11T23:59:59Z");
-  assertEquals(await callerHash(HOME, day), await callerHash(HOME, new Date("2026-12-11T00:00:00Z")), "one UTC day");
-  assert(await callerHash(HOME, day) !== await callerHash(HOME, new Date("2026-12-12T00:00:00Z")), "the next UTC day");
-  Deno.env.set("CALLER_HASH_SECRET", "another-secret");
-  assert(await callerHash(HOME, day) !== stored, "another secret gives another hash");
+  assertEquals(stored, await callerHash(HOME, day), "the create stores the hash of the day on the clock");
+  assert(stored !== await callerHash(HOME), "the hash of today is another value");
+  assert(stored !== await callerHash(OFFICE, day), "another address gives another hash");
+
+  assertEquals(await callerHash(HOME, new Date("2031-03-04T00:00:00Z")), stored, "the start of that UTC day");
+  assertEquals(await callerHash(HOME, new Date("2031-03-04T23:59:59Z")), stored, "the end of that UTC day");
+  assert(await callerHash(HOME, new Date("2031-03-05T00:00:00Z")) !== stored, "the next UTC day");
+
+  // Same address, same day, another secret: in the helper and in a real create.
+  try {
+    Deno.env.set("CALLER_HASH_SECRET", "another-secret");
+    const other = await callerHash(HOME, day);
+    assert(/^[0-9a-f]{64}$/.test(other) && other !== stored, "another secret gives another hash");
+    await atTime(NOON, () => createTimes(1, ask, forwarded(HOME)));
+    assertEquals(tables.grills[1].caller_hash, other, "a create with another secret stores the other hash");
+  } finally {
+    Deno.env.set("CALLER_HASH_SECRET", "test-caller-hash-secret");
+  }
 });
 
 Deno.test("an account is counted on its own, with a key and with a signed-in session", async () => {
