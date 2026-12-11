@@ -51,7 +51,7 @@ The code uses older names for some of these words. A rename is build work for la
 
 | Glossary word | In the code today |
 |---|---|
-| Clarification | The `grills` table, and the MCP tools `ask_for_clarification` and `get_clarification` |
+| Clarification | The `grills` table, and the MCP tools `ask_for_clarification` and `get_clarification`. The code stores the status "waiting" as `pending`. |
 | Asker | `asker` |
 | Recipient | `recipient` |
 | Contact | The `grilling_buddies` table |
