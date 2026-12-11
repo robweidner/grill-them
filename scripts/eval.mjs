@@ -122,7 +122,7 @@ function decodeEntities(value) {
   return String(value ?? "")
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
-    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&#0*39;|&#x0*27;|&apos;/gi, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">");
 }
@@ -159,8 +159,25 @@ function hasPricing(html) {
 const CLARIFY_HERO = "The easiest question your client answers all week. No app, no account.";
 const CLARIFY_TITLE = "Please Clarify | The easiest question your client answers all week";
 const CLARIFY_DESCRIPTION = "Ask your client one clear question with a few choices.";
-// Words that the released Please Clarify copy removed. None may come back to the page.
-const CLARIFY_RETIRED = ["5 sec", "five seconds", "async", "Through Photon", "Doctors"];
+// One line from each section of the released copy. Each must be on the page.
+const CLARIFY_COPY = [
+  "A polite way to ask · Your client answers on their own time",
+  "shapes it into one clear question with a few choices.",
+  "No sign-in to try. You answer one sample question, the way your client would.",
+  "Your client has to work out what you need from all three, and answers the wrong part.",
+  "Easy to ask, easier to answer",
+  "For work that waits on a client's answer.",
+  "One warm link instead of the intake form.",
+  "Are you happy for us to submit the permit drawings as they are?",
+  "Zero homework for the people you love.",
+  "Where it reaches your client",
+  "Ask the way you'd want to be asked.",
+  "Please Clarify · A polite way to ask",
+];
+// Words that the released copy removed or never uses. None may come back to the page text.
+const CLARIFY_RETIRED = [/5 sec/i, /five seconds/i, /\basync\b/i, /through photon/i, /\bdoctors?\b/i,
+  /\bseconds\b/i, /\bquick\b/i, /\binstant\b/i, /\bfast\b/i,
+  /\bprovider\b/i, /\banswerer\b/i, /\bsession\b/i, /client record/i, /—/];
 const GRILL_HERO = "Stop being the copy-paste bottleneck between two AIs.";
 
 function clarifySurface(res) {
@@ -180,12 +197,12 @@ function clarifySurface(res) {
   const decoded = decodeEntities(html);
   // Page text only: script tags carry an `async` attribute that is not copy.
   const visible = decodeEntities(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " "));
-  const warm =
-    decoded.includes("shapes it into one clear question with a few choices.") &&
-    decoded.includes("Zero homework for the people you love.") &&
-    decoded.includes("One warm link instead of the intake form.") &&
-    decoded.includes("A polite way to ask · Your client answers on their own time") &&
-    !CLARIFY_RETIRED.some((word) => visible.includes(word));
+  const text = visible.replace(/\s+/g, " ").toLowerCase();
+  const missing = CLARIFY_COPY.filter((line) => !text.includes(line.toLowerCase()));
+  const retired = CLARIFY_RETIRED.filter((word) => word.test(visible)).map(String);
+  // The hero's kitchen counters card and the Architects tab are different samples.
+  const kitchen = text.split("kitchen counters").length - 1;
+  const warm = missing.length === 0 && retired.length === 0 && kitchen === 1;
   const dedicated =
     title === CLARIFY_TITLE &&
     h1 === CLARIFY_HERO &&
@@ -198,7 +215,7 @@ function clarifySurface(res) {
   const brandHeader = header(res, "x-brand-variant") === "please-clarify";
   const pass =
     !res.error && res.status === 200 && dedicated && warm && !hasPricing(html) && leaks.length === 0 && !crashy(html) && brandHeader;
-  return { pass, title, h1, warm, dedicated, brandHeader, leaks };
+  return { pass, title, h1, warm, missing, retired, kitchen, dedicated, brandHeader, leaks };
 }
 
 function statusUrl(id, extra = {}) {
@@ -1017,21 +1034,6 @@ async function main() {
       res,
       pass,
       pass ? `200; h1=${h1}; funnel shell` : `h1=${JSON.stringify(h1)} :: ${snippet(html)}`,
-    );
-  }
-
-  {
-    const res = await hit("GET", `${BASE}/demos/clarify-try-it.mp4`);
-    const type = header(res, "content-type");
-    const length = Number(header(res, "content-length") || 0);
-    const htmlError = /^\s*</.test(res.text || "");
-    const pass = !res.error && res.status === 200 && type.includes("video/mp4") && (res.text || "").includes("ftyp") && length > 10000 && !htmlError;
-    record(
-      "brand-neutral clarify demo video is live",
-      "GET /demos/clarify-try-it.mp4",
-      res,
-      pass,
-      pass ? `200 video/mp4; ${length} bytes; ftyp` : `type=${type || "(missing)"}; length=${length}; html=${htmlError} :: ${snippet(res.text, 80)}`,
     );
   }
 

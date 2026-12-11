@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { BRANDS, isClarifyHost } from "@/lib/cloud/brand";
 import SignInButton from "@/components/SignInButton";
 import TryItButton from "@/components/TryItButton";
@@ -11,9 +11,11 @@ const brand = BRANDS["please-clarify"];
 
 type Sample = { tab: string; from: string; question: string; options: string[]; pick: number };
 
-// Every card is a sample. Maya's card is the default tab and also the static hero card.
+// Every card is a sample. The hero card and the Architects tab are separate, so no card shows twice.
+const heroSample: Sample = { tab: "Architects", from: "Maya, your architect", question: "Which finish should we spec for the kitchen counters?", options: ["Honed quartz", "Soapstone", "Butcher block"], pick: 0 };
+
 const professionals: Sample[] = [
-  { tab: "Architects", from: "Maya, your architect", question: "Which finish should we spec for the kitchen counters?", options: ["Honed quartz", "Soapstone", "Butcher block"], pick: 0 },
+  { tab: "Architects", from: "Maya, your architect", question: "Are you happy for us to submit the permit drawings as they are?", options: ["Yes, submit them", "I have one change", "Not yet"], pick: 0 },
   { tab: "Consultants", from: "Dana, your consultant", question: "Who signs off on the final report before it goes to your board?", options: ["I do", "Our COO", "Both of us"], pick: 2 },
   { tab: "Accountants", from: "Luis, your accountant", question: "Was the laptop you bought in March for the business?", options: ["Yes, business", "No, personal", "Some of each"], pick: 0 },
   { tab: "Designers", from: "Noor, your designer", question: "Which logo direction should we take forward?", options: ["The wordmark", "The monogram", "Neither yet"], pick: 0 },
@@ -95,21 +97,37 @@ function QuestionCard({ sample, interactive = true, compact = false }: { sample:
   );
 }
 
-function Showcase({ tag, title, copy, samples }: { tag: string; title: string; copy: string; samples: Sample[] }) {
+// A tab set (WAI-ARIA tabs pattern): one tab stop, Left and Right arrows move and select, Home and End jump.
+function Showcase({ id, tag, title, copy, samples }: { id: string; tag: string; title: string; copy: string; samples: Sample[] }) {
   const [active, setActive] = useState(0);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    const last = samples.length - 1;
+    const next = { ArrowRight: active === last ? 0 : active + 1, ArrowLeft: active === 0 ? last : active - 1, Home: 0, End: last }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setActive(next);
+    tabs.current[next]?.focus();
+  }
   return (
     <article className="grid items-center gap-10 py-14 lg:grid-cols-2 lg:gap-16">
       <div>
         <p className={`${label} text-ochre-deep`}>{tag}</p>
         <h3 className="mt-4 font-display text-3xl leading-tight tracking-[-0.01em] text-ink sm:text-4xl">{title}</h3>
         <p className="mt-4 max-w-md text-lg leading-relaxed text-walnut">{copy}</p>
-        <div className="mt-7 flex flex-wrap gap-2" role="group" aria-label={`${tag} examples`}>
+        <div className="mt-7 flex flex-wrap gap-2" role="tablist" aria-label={`${tag} examples`}>
           {samples.map((s, i) => (
             <button
               key={s.tab}
+              ref={(el) => { tabs.current[i] = el; }}
+              id={`${id}-tab-${i}`}
               type="button"
-              aria-pressed={i === active}
+              role="tab"
+              aria-selected={i === active}
+              aria-controls={`${id}-panel`}
+              tabIndex={i === active ? 0 : -1}
               onClick={() => setActive(i)}
+              onKeyDown={onKeyDown}
               className={`rounded-full border px-4 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage ${i === active ? "border-ink bg-ink text-paper" : "border-hairline bg-card text-walnut hover:border-sage/50 hover:text-ink"}`}
             >
               {s.tab}
@@ -118,7 +136,9 @@ function Showcase({ tag, title, copy, samples }: { tag: string; title: string; c
         </div>
       </div>
       {/* The key resets the tapped choice when the example changes. */}
-      <QuestionCard key={samples[active].tab} sample={samples[active]} />
+      <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${active}`}>
+        <QuestionCard key={samples[active].tab} sample={samples[active]} />
+      </div>
     </article>
   );
 }
@@ -177,9 +197,11 @@ export default function ClarifyLanding() {
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sage" />
               {brand.badge}
             </p>
-            <h1 className="mt-6 font-display text-[2.6rem] font-medium leading-[1.04] tracking-[-0.02em] text-ink sm:text-5xl lg:text-[3.4rem]">
-              {plainLead}{accent && <> <em className="whitespace-nowrap text-sage">{accent}</em></>}
-              {rest.length > 0 && <><br />{rest.join(" ")}</>}
+            {/* Chromium drops the space where the line wraps before the green accent, so the H1 takes its
+                accessible name from the plain headline text. */}
+            <h1 aria-label={brand.hero} className="mt-6 font-display text-[2.6rem] font-medium leading-[1.04] tracking-[-0.02em] text-ink sm:text-5xl lg:text-[3.4rem]">
+              {plainLead}{accent && <>{" "}<em className="whitespace-nowrap text-sage">{accent}</em></>}
+              {rest.length > 0 && <>{" "}<br />{rest.join(" ")}</>}
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-walnut">{subhead}</p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -191,8 +213,8 @@ export default function ClarifyLanding() {
           {/* A static copy of Maya's sample card. It stands in for a recording of the light answer page,
               which does not exist yet. public/demos/clarify-try-it.mp4 stays in the repo for that day. */}
           <figure className="lg:pl-4">
-            <div role="img" aria-label={heroCaption}>
-              <QuestionCard sample={professionals[0]} interactive={false} />
+            <div role="img" aria-label={`Sample question from ${heroSample.from}: ${heroSample.question} Choices: ${heroSample.options.join(", ")}, Other. Settled: ${heroSample.options[heroSample.pick]}.`}>
+              <QuestionCard sample={heroSample} interactive={false} />
             </div>
             <figcaption className="px-2 pt-3 text-sm text-walnut">{heroCaption}</figcaption>
           </figure>
@@ -233,6 +255,7 @@ export default function ClarifyLanding() {
           <h2 id="built-for" className="mt-4 max-w-2xl text-balance font-display text-4xl leading-tight tracking-[-0.015em] text-ink sm:text-5xl">For work that waits on a client&apos;s answer.</h2>
           <div className="divide-y divide-hairline">
             <Showcase
+              id="client-work"
               tag="Client work"
               title="One warm link instead of the intake form."
               copy="Architects, consultants, accountants and designers send it for the one decision that's holding up the job."
