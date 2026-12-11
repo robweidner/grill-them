@@ -142,6 +142,9 @@ async function callTool(name: string, a: Record<string, unknown>, authorization?
     }
     if (!r.ok) return text(j, true);
     const webhook_source = j.webhook_source ?? "none";
+    // webhook_source names the route that was chosen. Only a 2xx webhook_status shows that the webhook took it.
+    const delivered = typeof j.webhook_status === "number" && j.webhook_status >= 200 &&
+      j.webhook_status < 300;
     return text({
       request_id: j.request_id,
       read_token: j.read_token,
@@ -150,7 +153,9 @@ async function callTool(name: string, a: Record<string, unknown>, authorization?
       status: "pending",
       next: (webhook_source === "none"
         ? "No webhook was called. Share answer_page_url with the recipient, unless you sent this to a contact or an email address."
-        : "The clarification went to the recipient's webhook. You can also share answer_page_url with the recipient.") +
+        : delivered
+        ? "The recipient's webhook accepted the clarification. You can also share answer_page_url with the recipient."
+        : "The recipient's webhook did not accept the clarification (see webhook_status). Share answer_page_url with the recipient yourself.") +
         " Then call get_clarification with BOTH request_id and read_token.",
       webhook_source,
       ...(j.webhook_status !== undefined ? { webhook_status: j.webhook_status } : {}),

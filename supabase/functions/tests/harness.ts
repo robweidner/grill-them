@@ -17,6 +17,8 @@ type Handler = (req: Request) => Response | Promise<Response>;
 
 export const tables: Record<string, Row[]> = {};
 export const outbound: { url: string; method: string; headers: Headers; body: string }[] = [];
+// The status that an endpoint outside Supabase answers with. reset() puts it back to 200.
+export const outside = { status: 200 };
 const sessions = new Map<string, string>();
 const handlers = new Map<string, Handler>();
 
@@ -29,6 +31,7 @@ export function reset() {
     tables[name] = [];
   }
   outbound.length = 0;
+  outside.status = 200;
   sessions.clear();
 }
 reset();
@@ -127,7 +130,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(req.url);
   if (url.origin !== SUPABASE_URL) {
     outbound.push({ url: req.url, method: req.method, headers: req.headers, body: await req.text() });
-    return new Response("captured", { status: 200 });
+    return new Response("captured", { status: outside.status });
   }
   if (url.pathname.startsWith("/functions/v1/")) {
     return call(url.pathname.slice("/functions/v1/".length) + url.search, req);
