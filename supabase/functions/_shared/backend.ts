@@ -1,4 +1,4 @@
-import { sendAnswerNotificationEmail, sendIncomingGrillEmail } from "../../../lib/cloud/email.ts";
+import { sendAnswerNotificationEmail, sendIncomingGrillEmail } from "./email.ts";
 const base = Deno.env.get("SUPABASE_URL")!;
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

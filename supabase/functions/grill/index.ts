@@ -3,8 +3,8 @@ import {
   normalizeQuestionsInput,
   ownsLegacyWebhooks,
   slugifyBuddy,
-} from "../../../lib/core/schema.ts";
-import { suggestOptionsWithAI } from "../../../lib/cloud/ai.ts";
+} from "../_shared/schema.ts";
+import { suggestOptionsWithAI } from "../_shared/ai.ts";
 import { background, identify, notify, rows, UUID } from "../_shared/backend.ts";
 import { postBuddyWebhook } from "../_shared/webhook.ts";
 // POST /api/grill : create a clarifying question, return a single-use answer token.

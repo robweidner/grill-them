@@ -2,7 +2,7 @@ import {
   formatAnswersSummary,
   normalizeAnswers,
   normalizeQuestionsInput,
-} from "../../../lib/core/schema.ts";
+} from "../_shared/schema.ts";
 import { background, identify, notify } from "../_shared/backend.ts";
 // POST /api/answer : Authorization: Bearer <answer_token>, body {request_id, answer, answered_by}
 const CORS = {
