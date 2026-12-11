@@ -13,6 +13,8 @@ const input =
 export default function AppPage() {
   const [sb] = useState(() => supabaseBrowser());
   const [email, setEmail] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [live, setLive] = useState(false);
   const [ready, setReady] = useState(false);
   const [grills, setGrills] = useState<Grill[]>([]);
   const [links, setLinks] = useState<Record<string, string>>({});
@@ -26,6 +28,7 @@ export default function AppPage() {
     sb.auth.getSession().then(({ data }) => {
       if (!data.session) { window.location.replace("/"); return; }
       setEmail(data.session.user.email ?? "unknown");
+      setUserId(data.session.user.id);
       setReady(true);
     });
   }, [sb]);
@@ -38,6 +41,26 @@ export default function AppPage() {
       .limit(50);
     if (data) setGrills(data as Grill[]);
   }, [sb]);
+
+  // Supabase Realtime: live updates for this user's grills (RLS limits rows to asker_user_id = auth.uid()).
+  useEffect(() => {
+    if (!ready || !userId) return;
+    let ch: ReturnType<typeof sb.channel> | null = null;
+    let cancelled = false;
+    sb.auth.getSession().then(({ data }) => {
+      if (cancelled) return;
+      if (data.session) sb.realtime.setAuth(data.session.access_token);
+      ch = sb
+        .channel(`grills-${userId}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "grills", filter: `asker_user_id=eq.${userId}` },
+          () => load(),
+        )
+        .subscribe((st) => setLive(st === "SUBSCRIBED"));
+    });
+    return () => { cancelled = true; if (ch) sb.removeChannel(ch); };
+  }, [ready, userId, sb, load]);
 
   useEffect(() => {
     if (!ready) return;
@@ -111,7 +134,13 @@ export default function AppPage() {
           </button>
         </form>
 
-        <h2 className="mb-3 mt-10 text-sm font-medium uppercase tracking-wider text-white/50">Your grills</h2>
+        <h2 className="mb-3 mt-10 flex items-center gap-2 text-sm font-medium uppercase tracking-wider text-white/50">
+          Your grills
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] normal-case tracking-normal ${live ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300" : "border-white/15 text-white/40"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${live ? "pulse-dot bg-emerald-400" : "bg-white/30"}`} />
+            {live ? "Live" : "Polling"}
+          </span>
+        </h2>
         <div className="space-y-3">
           {grills.length === 0 && <p className="text-sm text-white/40">Nothing yet. Send your first grill above.</p>}
           {grills.map((g) => (
