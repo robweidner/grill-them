@@ -4,6 +4,8 @@ export interface BrandConfig {
   name: string;
   badge: string;
   hero: string;
+  // Words at the end of the hero's first sentence that get the green italic accent.
+  heroAccent?: string;
   description: string;
   // Browser tab, OpenGraph and Twitter title. Each brand names only itself here.
   metaTitle: string;
@@ -55,31 +57,32 @@ export const BRANDS: Record<BrandVariant, BrandConfig> = {
   },
   "please-clarify": {
     name: "Please Clarify",
-    badge: "Calm async clarification · Answer on your own time",
-    hero: "One question they can answer in a tap. No app, no account.",
-    description: "Your assistant helps you ask one clear question. They tap an answer from the link. If they want, their assistant can draft the reply, and they approve it before it sends. You both get a note when it's settled.",
-    metaTitle: "Please Clarify | One question they can answer in a tap. No app, no account.",
+    badge: "A polite way to ask · Your client answers on their own time",
+    hero: "The easiest question your client answers all week. No app, no account.",
+    heroAccent: "all week.",
+    description: "Ask your client one clear question with a few choices. They open a link and tap an answer. No app, no account. You both get a note when it's settled.",
+    metaTitle: "Please Clarify | The easiest question your client answers all week",
     background: CLARIFY_PALETTE.paper, accent: CLARIFY_PALETTE.sage,
     before: {
       label: "Before",
-      body: "You send a text, then a longer email, then you call. They answer the wrong part. You ask again.",
+      body: "You text. Then you send a longer email, then you call. Your client has to work out what you need from all three, and answers the wrong part. You ask again.",
     },
     after: {
       label: "After",
-      body: "You send one link with the real question and a few choices. They tap one on their phone. You both get a note. The thread never starts.",
+      body: "You send one link with the real question and a few choices. Your client taps one on their phone, whenever suits them. You both get a note. The thread never starts.",
     },
     pillars: [
       {
-        title: "A clearer question",
-        body: "Say what's missing the way you'd say it out loud. Your assistant writes 1–5 clear questions a person can answer without a call.",
+        title: "You ask clearly",
+        body: "Say what's missing the way you'd say it out loud. Please Clarify turns it into a question your client can answer without a call. Usually that's one question. It can be up to five.",
       },
       {
-        title: "A reply from the link",
-        body: "Opens on any phone — no app and no account. Tap a choice or type 'Other'. If they use an assistant, it drafts the reply and they approve before it sends.",
+        title: "Your client answers when it suits them",
+        body: "The link opens on any phone, with no app and no account. They tap a choice, or pick Other and type their own.",
       },
       {
-        title: "A note when it's settled",
-        body: "The note lands in the inbox you already check. Same for them. No second place to watch.",
+        title: "You both know it's settled",
+        body: "A note goes to each of you, in the inbox you already check. There's no second place to watch.",
       },
     ],
   },

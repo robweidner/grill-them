@@ -156,8 +156,11 @@ function hasPricing(html) {
   return /\bpricing\b/i.test(html || "") || /id=["']pricing["']/i.test(html || "");
 }
 
-const CLARIFY_HERO = "One question they can answer in a tap. No app, no account.";
-const CLARIFY_TITLE = `Please Clarify | ${CLARIFY_HERO}`;
+const CLARIFY_HERO = "The easiest question your client answers all week. No app, no account.";
+const CLARIFY_TITLE = "Please Clarify | The easiest question your client answers all week";
+const CLARIFY_DESCRIPTION = "Ask your client one clear question with a few choices.";
+// Words that the released Please Clarify copy removed. None may come back to the page.
+const CLARIFY_RETIRED = ["5 sec", "five seconds", "async", "Through Photon", "Doctors"];
 const GRILL_HERO = "Stop being the copy-paste bottleneck between two AIs.";
 
 function clarifySurface(res) {
@@ -175,17 +178,20 @@ function clarifySurface(res) {
     part.includes("Grill Them"),
   );
   const decoded = decodeEntities(html);
+  // Page text only: script tags carry an `async` attribute that is not copy.
+  const visible = decodeEntities(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " "));
   const warm =
-    decoded.includes("Your assistant helps you ask one clear question.") &&
+    decoded.includes("shapes it into one clear question with a few choices.") &&
     decoded.includes("Zero homework for the people you love.") &&
     decoded.includes("One warm link instead of the intake form.") &&
-    decoded.includes("Calm async clarification · Answer on your own time");
+    decoded.includes("A polite way to ask · Your client answers on their own time") &&
+    !CLARIFY_RETIRED.some((word) => visible.includes(word));
   const dedicated =
     title === CLARIFY_TITLE &&
     h1 === CLARIFY_HERO &&
     ogTitle.includes(CLARIFY_TITLE) &&
     ogSite.includes("Please Clarify") &&
-    ogDesc.some((item) => item.includes("Your assistant helps you ask one clear question.")) &&
+    ogDesc.some((item) => item.includes(CLARIFY_DESCRIPTION)) &&
     ogImage.some((item) => item.includes("/clarify/social-card")) &&
     twitterTitle.includes(CLARIFY_TITLE) &&
     appName.includes("Please Clarify");

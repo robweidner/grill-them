@@ -11,25 +11,27 @@ const brand = BRANDS["please-clarify"];
 
 type Sample = { tab: string; from: string; question: string; options: string[]; pick: number };
 
+// Every card is a sample. Maya's card is the default tab and also the static hero card.
 const professionals: Sample[] = [
   { tab: "Architects", from: "Maya, your architect", question: "Which finish should we spec for the kitchen counters?", options: ["Honed quartz", "Soapstone", "Butcher block"], pick: 0 },
-  { tab: "Doctors", from: "Dr. Okafor's office", question: "Which follow-up time works best for you?", options: ["Tuesday at 9:30 am", "Thursday at 2:00 pm", "Friday at 11:15 am"], pick: 1 },
-  { tab: "Consultants", from: "Priya, your consultant", question: "Who signs off on the rollout plan?", options: ["I do", "Our COO", "The whole leadership team"], pick: 1 },
-  { tab: "Accountants", from: "Ben, your accountant", question: "Did you work from a home office this year?", options: ["Yes, all year", "Part of the year", "No"], pick: 0 },
+  { tab: "Consultants", from: "Dana, your consultant", question: "Who signs off on the final report before it goes to your board?", options: ["I do", "Our COO", "Both of us"], pick: 2 },
+  { tab: "Accountants", from: "Luis, your accountant", question: "Was the laptop you bought in March for the business?", options: ["Yes, business", "No, personal", "Some of each"], pick: 0 },
+  { tab: "Designers", from: "Noor, your designer", question: "Which logo direction should we take forward?", options: ["The wordmark", "The monogram", "Neither yet"], pick: 0 },
 ];
 
-const family: Sample[] = [
-  { tab: "Dinner plans", from: "Sam", question: "Mom's birthday dinner. Which night works?", options: ["Friday at 6:30", "Saturday at 7:00", "Sunday lunch"], pick: 1 },
-  { tab: "Holiday gifts", from: "Aunt Jo", question: "What would Leo like most this year?", options: ["Something cozy", "Something useful", "A small splurge"], pick: 0 },
-  { tab: "Travel details", from: "Dad", question: "When do you land on the 23rd?", options: ["Morning", "Afternoon", "Evening"], pick: 2 },
-];
+const family: Sample = { tab: "Dinner plans", from: "Sam", question: "Mom's birthday dinner. Which night works?", options: ["Friday at 6:30", "Saturday at 7:00", "Sunday lunch"], pick: 1 };
+
+// Page-only hero copy. The title, description and headline live in lib/cloud/brand.ts.
+const subhead = "You ask in your own words, and Please Clarify shapes it into one clear question with a few choices. Your client opens a link and taps an answer. You both get a note when it's settled.";
+const tryLabel = "See what your client sees";
+const heroCaption = "What your client sees: one question, a few choices, one tap.";
 
 const channels = [
-  { name: "Web link", note: "No app, no login. Opens on any phone.", live: true },
-  { name: "iMessage", note: "Through Photon.", live: false },
+  { name: "Web link", note: "No app, no account. Opens on any phone.", live: true },
+  { name: "iMessage", note: "Answer right in Messages.", live: false },
   { name: "WhatsApp", note: "Answer inside the chat.", live: false },
   { name: "Email", note: "Reply from the inbox.", live: false },
-  { name: "Phone contacts", note: "Choose them from your contacts.", live: false },
+  { name: "Phone contacts", note: "Choose your client from your contacts.", live: false },
 ];
 
 const label = "text-xs font-semibold uppercase tracking-[0.16em]";
@@ -52,33 +54,40 @@ function Check({ className = "" }: { className?: string }) {
 }
 
 // A paper version of the answer page. The choices are real buttons, so a visitor can feel the one tap.
-function QuestionCard({ sample }: { sample: Sample }) {
+// A static card (the hero) draws the same choices without buttons. A compact card is smaller.
+function QuestionCard({ sample, interactive = true, compact = false }: { sample: Sample; interactive?: boolean; compact?: boolean }) {
   const [pick, setPick] = useState(sample.pick);
+  const choice = "flex items-center justify-between gap-3 rounded-2xl border px-4 text-left text-base";
   return (
-    <div className="rounded-[1.75rem] border border-hairline bg-card p-6 shadow-[0_30px_60px_-45px_rgba(31,27,22,0.45)] sm:p-8">
+    <div className={`rounded-[1.75rem] border border-hairline bg-card shadow-[0_30px_60px_-45px_rgba(31,27,22,0.45)] ${compact ? "p-5 sm:p-6" : "p-6 sm:p-8"}`}>
       <p className="text-sm text-walnut">From {sample.from}</p>
-      <p className="mt-3 font-display text-2xl leading-snug text-ink sm:text-[1.7rem]">{sample.question}</p>
-      <div className="mt-6 grid gap-2.5">
+      <p className={`mt-3 font-display leading-snug text-ink ${compact ? "text-xl sm:text-2xl" : "text-2xl sm:text-[1.7rem]"}`}>{sample.question}</p>
+      <div className={`grid gap-2.5 ${compact ? "mt-5" : "mt-6"}`}>
         {sample.options.map((option, i) => {
           const on = i === pick;
+          const mark = (
+            <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${on ? "border-card/70" : "border-hairline"}`}>
+              {on && <Check className="h-3 w-3" />}
+            </span>
+          );
+          const tone = on ? "border-sage bg-sage text-card" : "border-hairline bg-paper text-ink";
+          if (!interactive) return <div key={option} className={`${choice} py-3 ${tone}`}>{option}{mark}</div>;
           return (
             <button
               key={option}
               type="button"
               aria-pressed={on}
               onClick={() => setPick(i)}
-              className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-base transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage ${on ? "border-sage bg-sage text-card" : "border-hairline bg-paper text-ink hover:border-sage/50"}`}
+              className={`${choice} ${compact ? "py-2.5" : "py-3"} transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage ${tone} ${on ? "" : "hover:border-sage/50"}`}
             >
               {option}
-              <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${on ? "border-card/70" : "border-hairline"}`}>
-                {on && <Check className="h-3 w-3" />}
-              </span>
+              {mark}
             </button>
           );
         })}
-        <div className="rounded-2xl border border-dashed border-hairline px-4 py-3 text-base text-walnut">Other…</div>
+        <div className={`rounded-2xl border border-dashed border-hairline px-4 text-base text-walnut ${compact ? "py-2.5" : "py-3"}`}>Other…</div>
       </div>
-      <p className="mt-6 flex items-start gap-2.5 border-t border-hairline pt-5 text-sm text-walnut" aria-live="polite">
+      <p className={`flex items-start gap-2.5 border-t border-hairline text-sm text-walnut ${compact ? "mt-5 pt-4" : "mt-6 pt-5"}`} aria-live={interactive ? "polite" : undefined}>
         <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-sage/10 text-sage"><Check className="h-3 w-3" /></span>
         <span><span className="font-semibold text-ink">Settled: {sample.options[pick]}.</span> You both get a note.</span>
       </p>
@@ -86,11 +95,11 @@ function QuestionCard({ sample }: { sample: Sample }) {
   );
 }
 
-function Showcase({ tag, title, copy, samples, flip = false }: { tag: string; title: string; copy: string; samples: Sample[]; flip?: boolean }) {
+function Showcase({ tag, title, copy, samples }: { tag: string; title: string; copy: string; samples: Sample[] }) {
   const [active, setActive] = useState(0);
   return (
     <article className="grid items-center gap-10 py-14 lg:grid-cols-2 lg:gap-16">
-      <div className={flip ? "lg:order-2" : ""}>
+      <div>
         <p className={`${label} text-ochre-deep`}>{tag}</p>
         <h3 className="mt-4 font-display text-3xl leading-tight tracking-[-0.01em] text-ink sm:text-4xl">{title}</h3>
         <p className="mt-4 max-w-md text-lg leading-relaxed text-walnut">{copy}</p>
@@ -129,8 +138,11 @@ function Trail({ steps, tone }: { steps: string[]; tone: "before" | "after" }) {
 
 export default function ClarifyLanding() {
   const [shareStatus, setShareStatus] = useState("");
-  // The second sentence of the headline gets the quiet italic accent.
+  // The headline is one H1 in two sentences. The second sentence starts its own line. Only the
+  // accent words at the end of the first sentence are green italic.
   const [lead, ...rest] = brand.hero.split(/(?<=\.)\s/);
+  const accent = brand.heroAccent && lead.endsWith(brand.heroAccent) ? brand.heroAccent : "";
+  const plainLead = accent ? lead.slice(0, -accent.length).trimEnd() : lead;
 
   async function share() {
     const url = new URL(isClarifyHost(window.location.host) ? "/" : "/clarify", window.location.origin).href;
@@ -166,27 +178,23 @@ export default function ClarifyLanding() {
               {brand.badge}
             </p>
             <h1 className="mt-6 font-display text-[2.6rem] font-medium leading-[1.04] tracking-[-0.02em] text-ink sm:text-5xl lg:text-[3.4rem]">
-              {lead}{rest.length > 0 && <> <em className="text-sage">{rest.join(" ")}</em></>}
+              {plainLead}{accent && <> <em className="whitespace-nowrap text-sage">{accent}</em></>}
+              {rest.length > 0 && <><br />{rest.join(" ")}</>}
             </h1>
-            <p className="mt-6 max-w-xl text-lg leading-relaxed text-walnut">{brand.description}</p>
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-walnut">{subhead}</p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <TryItButton variant="please-clarify" theme="light" />
+              <TryItButton variant="please-clarify" theme="light" label={tryLabel} />
               <AnsweredCounter theme="light" label="questions answered" />
             </div>
-            <p className="mt-4 text-sm text-walnut">No sign-in to try. You answer one sample question on your phone or laptop.</p>
+            <p className="mt-4 text-sm text-walnut">No sign-in to try. You answer one sample question, the way your client would.</p>
           </div>
-          <figure className="rounded-[1.75rem] border border-hairline bg-card p-3 shadow-[0_40px_80px_-50px_rgba(31,27,22,0.5)]">
-            {/* clarify-try-it is the live Try It recording cut to start at the answer page (ffmpeg -ss 12.48),
-                so no other product's landing page shows here. Re-cut it when the source recording changes. */}
-            <video
-              autoPlay loop muted playsInline controls preload="metadata"
-              poster="/demos/live-try-it.jpg"
-              aria-label="Watch someone answer a question in one tap"
-              className="aspect-video w-full rounded-[1.25rem] bg-ink"
-            >
-              <source src="/demos/clarify-try-it.mp4" type="video/mp4" />
-            </video>
-            <figcaption className="px-2 pb-1 pt-3 text-sm text-walnut">What answering looks like: one question, one tap.</figcaption>
+          {/* A static copy of Maya's sample card. It stands in for a recording of the light answer page,
+              which does not exist yet. public/demos/clarify-try-it.mp4 stays in the repo for that day. */}
+          <figure className="lg:pl-4">
+            <div role="img" aria-label={heroCaption}>
+              <QuestionCard sample={professionals[0]} interactive={false} />
+            </div>
+            <figcaption className="px-2 pt-3 text-sm text-walnut">{heroCaption}</figcaption>
           </figure>
         </section>
 
@@ -205,8 +213,11 @@ export default function ClarifyLanding() {
               <div className="mt-8"><Trail tone="after" steps={["One link", "One tap", "A note for you both"]} /></div>
             </div>
           </div>
+        </section>
 
-          <ol className="mt-16 grid gap-10 md:grid-cols-3 md:gap-8">
+        <section className="border-t border-hairline py-16 lg:py-20" aria-labelledby="how-it-works">
+          <h2 id="how-it-works" className="max-w-2xl text-balance font-display text-4xl leading-tight tracking-[-0.015em] text-ink sm:text-5xl">Easy to ask, easier to answer</h2>
+          <ol className="mt-10 grid gap-10 md:grid-cols-3 md:gap-8">
             {brand.pillars.map((pillar, i) => (
               <li key={pillar.title} className="border-t border-hairline pt-6">
                 <span className="font-display text-4xl italic text-ochre" aria-hidden>{i + 1}</span>
@@ -218,27 +229,29 @@ export default function ClarifyLanding() {
         </section>
 
         <section className="border-t border-hairline pt-16 lg:pt-20" aria-labelledby="built-for">
-          <p className={`${label} text-ochre-deep`}>Who it helps</p>
-          <h2 id="built-for" className="mt-4 max-w-2xl text-balance font-display text-4xl leading-tight tracking-[-0.015em] text-ink sm:text-5xl">Built for real life and client work.</h2>
+          <p className={`${label} text-ochre-deep`}>Who it&apos;s for</p>
+          <h2 id="built-for" className="mt-4 max-w-2xl text-balance font-display text-4xl leading-tight tracking-[-0.015em] text-ink sm:text-5xl">For work that waits on a client&apos;s answer.</h2>
           <div className="divide-y divide-hairline">
             <Showcase
-              tag="Professionals"
+              tag="Client work"
               title="One warm link instead of the intake form."
-              copy="Architects, doctors, consultants and accountants replace intake forms, email chains and phone tag with one 5-second link."
+              copy="Architects, consultants, accountants and designers send it for the one decision that's holding up the job."
               samples={professionals}
             />
-            <Showcase
-              flip
-              tag="Everyday life and family"
-              title="Zero homework for the people you love."
-              copy="Dinner plans, holiday gifts, travel details. They tap a choice and get on with their day."
-              samples={family}
-            />
+            {/* Family use is secondary: one card, no tabs, and a smaller block than client work. */}
+            <article className="grid items-center gap-8 py-12 md:grid-cols-[1fr_minmax(0,24rem)] md:gap-12">
+              <div>
+                <p className={`${label} text-ochre-deep`}>Also at home</p>
+                <h3 className="mt-3 font-display text-2xl leading-tight tracking-[-0.01em] text-ink sm:text-3xl">Zero homework for the people you love.</h3>
+                <p className="mt-3 max-w-md leading-relaxed text-walnut">Dinner plans, holiday gifts, travel details. They tap a choice and get on with their day.</p>
+              </div>
+              <QuestionCard sample={family} compact />
+            </article>
           </div>
         </section>
 
         <section className="border-t border-hairline py-16 lg:py-20" aria-labelledby="channels">
-          <p className={`${label} text-ochre-deep`}>Where it meets people</p>
+          <p className={`${label} text-ochre-deep`}>Where it reaches your client</p>
           <h2 id="channels" className="mt-4 max-w-2xl text-balance font-display text-4xl leading-tight tracking-[-0.015em] text-ink sm:text-5xl">A web link today. Their favorite inbox next.</h2>
           <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {channels.map((c) => (
@@ -257,18 +270,18 @@ export default function ClarifyLanding() {
         <section className="pb-20">
           <div className="rounded-[2rem] border border-hairline bg-oat px-6 py-16 text-center sm:px-12">
             <h2 className="mx-auto max-w-2xl text-balance font-display text-4xl leading-tight tracking-[-0.015em] text-ink sm:text-5xl">
-              Ask once. <em className="text-sage">They answer when they can.</em>
+              Ask the way you&apos;d want to be asked.
             </h2>
-            <p className="mx-auto mt-4 max-w-md text-lg text-walnut">See it from their side first. It takes five seconds.</p>
+            <p className="mx-auto mt-4 max-w-md text-lg text-walnut">See it from your client&apos;s side first. One sample question, no sign-in.</p>
             <div className="mt-8 flex flex-wrap items-start justify-center gap-3">
-              <TryItButton variant="please-clarify" theme="light" />
+              <TryItButton variant="please-clarify" theme="light" label={tryLabel} />
               <span data-signin><SignInButton variant="hero" theme="light" label="Sign in to ask your own" /></span>
             </div>
           </div>
         </section>
 
         <footer className="flex flex-col items-start justify-between gap-3 border-t border-hairline py-7 text-sm text-walnut sm:flex-row sm:items-center">
-          <p>{brand.name} · Calm async clarification</p>
+          <p>{brand.name} · A polite way to ask</p>
           {/* On pleaseclarify.* the open-source core lives on another domain. */}
           <a href="/" className="text-xs underline-offset-4 hover:underline" onClick={(event) => {
             if (isClarifyHost(window.location.host)) event.currentTarget.href = "https://grillthem.app/";
