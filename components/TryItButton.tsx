@@ -1,18 +1,20 @@
 "use client";
+import { trackBrandEvent, type BrandVariant } from "@/lib/cloud/brand";
 import { useState } from "react";
 
 // Creates the fixed-copy demo grill and drops the visitor straight onto its answer page.
-export default function TryItButton({ className = "", label = "Try it now (5 sec)" }: { className?: string; label?: string }) {
+export default function TryItButton({ variant = "grill-them", className = "", label = "Try it now (5 sec)" }: { variant?: BrandVariant; className?: string; label?: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   async function go() {
+    trackBrandEvent(variant, "try_it_start");
     setBusy(true); setErr("");
     try {
       const r = await fetch("/api/grill", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: "try_it", asker: "Rob's AI", question: "demo" }),
+        body: JSON.stringify({ brand_variant: variant, source: "try_it", asker: "Rob's AI", question: "demo" }),
       });
       const j = await r.json().catch(() => ({}));
       if (r.status === 429) {
@@ -37,9 +39,9 @@ export default function TryItButton({ className = "", label = "Try it now (5 sec
         type="button"
         onClick={go}
         disabled={busy}
-        className={`bg-fire rounded-full px-6 py-3 text-base font-semibold text-white shadow-[0_12px_40px_-10px_rgba(255,77,31,0.9)] transition hover:brightness-110 disabled:opacity-60 ${className}`}
+        className={`${variant === "please-clarify" ? "bg-emerald-200 !text-slate-950" : "bg-fire shadow-[0_12px_40px_-10px_rgba(255,77,31,0.9)]"} rounded-full px-6 py-3 text-base font-semibold text-white transition hover:brightness-110 disabled:opacity-60 ${className}`}
       >
-        {busy ? "Opening your grill…" : label}
+        {busy ? "Opening your question…" : label}
       </button>
       {err && <span className="text-xs text-red-300" role="alert">{err}</span>}
     </span>
