@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * Live v3 eval for Grill Them security, privacy, and demo invariants.
+ * Live eval for Grill Them security, privacy, demo, and brand invariants.
  *
  *   node scripts/eval.mjs
  *   BASE_URL=https://grillthem.app node scripts/eval.mjs
  *
- * Keeps every v2 check, then adds Phase 1 and 2 checks: multi-question
- * round trips on /api/grill and /api/mcp, Cloud API auth boundaries, and
- * anon REST lockouts. Zero dependencies. Talks only to the deployed site
- * and the public Supabase REST API. It does not edit schema or application code.
+ * Keeps every v2 and v3 check (multi-question round trips, Cloud API auth
+ * boundaries, anon REST lockouts), then adds the Phase 3 and Phase 4
+ * production surfaces: Grill Them vs Please Clarify, the clarify demo,
+ * the Clarification Hub shell, and the please-clarify page_view event.
+ * Zero dependencies. Talks only to the deployed site and the public
+ * Supabase REST API. It does not edit schema or application code.
  */
 
 const BASE = (process.env.BASE_URL || "https://grillthem.app").replace(/\/$/, "");
@@ -114,6 +116,83 @@ function sameList(a, b) {
 
 function header(res, name) {
   return String(res.headers?.[name.toLowerCase()] ?? "");
+}
+
+function decodeEntities(value) {
+  return String(value ?? "")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+function textOf(html, tag) {
+  const match = String(html || "").match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, "i"));
+  if (!match) return "";
+  return decodeEntities(match[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+function metaContents(html, key) {
+  const out = [];
+  for (const tag of String(html || "").match(/<meta\b[^>]*>/gi) || []) {
+    const name = tag.match(/\b(?:name|property)=["']([^"']+)["']/i)?.[1] || "";
+    if (name.toLowerCase() !== key.toLowerCase()) continue;
+    out.push(decodeEntities(tag.match(/\bcontent=["']([^"']*)["']/i)?.[1] || ""));
+  }
+  return out;
+}
+
+function heroBlock(html) {
+  const source = String(html || "");
+  const start = source.search(/<h1\b/i);
+  if (start < 0) return "";
+  const slice = source.slice(start);
+  const end = slice.search(/<\/section>/i);
+  return decodeEntities(end < 0 ? slice.slice(0, 4000) : slice.slice(0, end));
+}
+
+function hasPricing(html) {
+  return /\bpricing\b/i.test(html || "") || /id=["']pricing["']/i.test(html || "");
+}
+
+const CLARIFY_HERO = "One quick question. Five seconds. No meeting needed.";
+const CLARIFY_TITLE = `Please Clarify | ${CLARIFY_HERO}`;
+const GRILL_HERO = "Your AI is about to guess. Grill them instead.";
+
+function clarifySurface(res) {
+  const html = res.text || "";
+  const title = textOf(html, "title");
+  const h1 = textOf(html, "h1");
+  const hero = heroBlock(html);
+  const ogTitle = metaContents(html, "og:title");
+  const ogSite = metaContents(html, "og:site_name");
+  const ogDesc = metaContents(html, "og:description");
+  const ogImage = metaContents(html, "og:image");
+  const twitterTitle = metaContents(html, "twitter:title");
+  const appName = metaContents(html, "application-name");
+  const leaks = [title, h1, hero, ...ogTitle, ...ogSite, ...ogDesc, ...ogImage, ...twitterTitle, ...appName].filter((part) =>
+    part.includes("Grill Them"),
+  );
+  const decoded = decodeEntities(html);
+  const warm =
+    decoded.includes("Skip the intake form and the discovery call.") &&
+    decoded.includes("Dinner plans in one tap.") &&
+    decoded.includes("Get the detail your brief is missing.") &&
+    decoded.includes("Async clarification for teams & clients");
+  const dedicated =
+    title === CLARIFY_TITLE &&
+    h1 === CLARIFY_HERO &&
+    ogTitle.includes(CLARIFY_TITLE) &&
+    ogSite.includes("Please Clarify") &&
+    ogDesc.some((item) => item.includes("Skip the intake form")) &&
+    ogImage.some((item) => item.includes("/clarify/social-card")) &&
+    twitterTitle.includes(CLARIFY_TITLE) &&
+    appName.includes("Please Clarify");
+  const brandHeader = header(res, "x-brand-variant") === "please-clarify";
+  const pass =
+    !res.error && res.status === 200 && dedicated && warm && !hasPricing(html) && leaks.length === 0 && !crashy(html) && brandHeader;
+  return { pass, title, h1, warm, dedicated, brandHeader, leaks };
 }
 
 function statusUrl(id, extra = {}) {
@@ -307,7 +386,7 @@ async function checkMultiRoundTrip(label, grill) {
 }
 
 async function main() {
-  console.log("Grill Them live eval v3");
+  console.log("Grill Them live eval v3 + phase 3/4 surfaces");
   console.log(`BASE_URL=${BASE}`);
   console.log(`SUPABASE=${SB_URL}`);
   console.log(`marker=${MARKER}`);
@@ -863,6 +942,118 @@ async function main() {
       res,
       pass,
       pass ? "401" : snippet(res.text),
+    );
+  }
+
+  {
+    const res = await hit("GET", `${BASE}/`);
+    const html = res.text || "";
+    const title = textOf(html, "title");
+    const h1 = textOf(html, "h1");
+    const personal = html.includes("Christmas gifts and dinner plans, without the homework.");
+    const work = html.includes("Vague request in, ready-to-build ticket out.");
+    const control =
+      header(res, "x-brand-variant") === "grill-them" &&
+      title === GRILL_HERO &&
+      h1 === GRILL_HERO &&
+      metaContents(html, "application-name").includes("Grill Them") &&
+      metaContents(html, "og:site_name").includes("Grill Them") &&
+      html.includes(">Grill Them</a>");
+    const pass = !res.error && res.status === 200 && control && personal && work && !hasPricing(html) && !crashy(html);
+    record(
+      "Grill Them control brand has Personal and Work pitch and no pricing",
+      "GET /",
+      res,
+      pass,
+      pass
+        ? "200; x-brand-variant=grill-them; Grill Them hero; Personal + Work; no pricing"
+        : `brand=${header(res, "x-brand-variant") || "(missing)"}; title=${JSON.stringify(title)}; h1=${JSON.stringify(h1)}; personal=${personal}; work=${work}; pricing=${hasPricing(html)} :: ${snippet(html)}`,
+    );
+  }
+
+  {
+    const res = await hit("GET", `${BASE}/clarify`);
+    const surface = clarifySurface(res);
+    record(
+      "Please Clarify landing has warm copy, dedicated title and OG, and no Grill Them in the hero",
+      "GET /clarify",
+      res,
+      surface.pass,
+      surface.pass
+        ? "200; Please Clarify title, OG, and hero; warm copy; no pricing; Grill Them absent from hero, title, and OG"
+        : `dedicated=${surface.dedicated}; warm=${surface.warm}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
+    );
+  }
+
+  {
+    const res = await hit("GET", `${BASE}/?brand=clarify`);
+    const surface = clarifySurface(res);
+    record(
+      "query param brand=clarify resolves Please Clarify",
+      "GET /?brand=clarify",
+      res,
+      surface.pass,
+      surface.pass
+        ? "200; x-brand-variant=please-clarify; Please Clarify title, OG, and hero"
+        : `dedicated=${surface.dedicated}; warm=${surface.warm}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
+    );
+  }
+
+  {
+    const res = await hit("GET", `${BASE}/clarify/stats`);
+    const html = res.text || "";
+    const h1 = textOf(html, "h1");
+    const pass = !res.error && res.status === 200 && h1 === "Brand funnel" && html.includes("Loading funnel") && !crashy(html);
+    record(
+      "clarify stats loads without 500",
+      "GET /clarify/stats",
+      res,
+      pass,
+      pass ? `200; h1=${h1}; funnel shell` : `h1=${JSON.stringify(h1)} :: ${snippet(html)}`,
+    );
+  }
+
+  {
+    const res = await hit("GET", `${BASE}/demos/clarify-try-it.mp4`);
+    const type = header(res, "content-type");
+    const length = Number(header(res, "content-length") || 0);
+    const htmlError = /^\s*</.test(res.text || "");
+    const pass = !res.error && res.status === 200 && type.includes("video/mp4") && (res.text || "").includes("ftyp") && length > 10000 && !htmlError;
+    record(
+      "brand-neutral clarify demo video is live",
+      "GET /demos/clarify-try-it.mp4",
+      res,
+      pass,
+      pass ? `200 video/mp4; ${length} bytes; ftyp` : `type=${type || "(missing)"}; length=${length}; html=${htmlError} :: ${snippet(res.text, 80)}`,
+    );
+  }
+
+  {
+    const res = await hit("GET", `${BASE}/app`);
+    const html = res.text || "";
+    const shell = html.includes(">Loading...</main>");
+    const pass = !res.error && res.status === 200 && shell && !crashy(html);
+    record(
+      "Clarification Hub shell loads without 500",
+      "GET /app",
+      res,
+      pass,
+      pass ? "200; signed-out shell renders Loading (hub mounts after sign-in)" : snippet(html),
+    );
+  }
+
+  {
+    const res = await hit("POST", `${BASE}/api/events`, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ brand_variant: "please-clarify", event_type: "page_view", session_id: "eval-final" }),
+    });
+    const pass = !res.error && res.status === 202 && res.json?.ok === true;
+    record(
+      "please-clarify page_view event is accepted",
+      "POST /api/events brand_variant=please-clarify",
+      res,
+      pass,
+      pass ? "202 {ok:true}" : snippet(res.text),
     );
   }
 
