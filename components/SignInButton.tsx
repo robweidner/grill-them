@@ -18,7 +18,7 @@ export default function SignInButton({ variant = "nav" }: { variant?: "nav" | "h
   async function signIn() {
     await supabaseBrowser().auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: "https://grill-them.vercel.app/auth/callback" },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
   }
   return (

@@ -4,7 +4,10 @@ import { NextResponse } from "next/server";
 import { SUPABASE_URL, SUPABASE_KEY, SITE } from "@/lib/supabase";
 
 export async function GET(request: Request) {
-  const code = new URL(request.url).searchParams.get("code");
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const fwd = request.headers.get("x-forwarded-host");
+  const site = SITE(fwd ? `https://${fwd}` : url.origin);
   if (code) {
     const store = await cookies();
     const supabase = createServerClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -14,7 +17,7 @@ export async function GET(request: Request) {
       },
     });
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return NextResponse.redirect(`${SITE}/app`);
+    if (!error) return NextResponse.redirect(`${site}/app`);
   }
-  return NextResponse.redirect(`${SITE}/?auth=failed`);
+  return NextResponse.redirect(`${site}/?auth=failed`);
 }

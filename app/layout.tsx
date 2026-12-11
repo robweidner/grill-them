@@ -9,9 +9,10 @@ const description =
   "Clarification is the biggest bottleneck in agentic building. Grill Them sends the right questions to the right person, collects answers, and keeps your agent moving.";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://grillthem.app"),
   title,
   description,
-  openGraph: { title, description, type: "website", siteName: "Grill Them" },
+  openGraph: { title, description, type: "website", siteName: "Grill Them", url: "https://grillthem.app" },
   twitter: { card: "summary_large_image", title, description },
 };
 

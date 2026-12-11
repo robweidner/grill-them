@@ -63,6 +63,7 @@ async function callTool(name: string, a: Record<string, unknown>) {
       answer_page_url: j.answer_page_url,
       status: "pending",
       next: "Share answer_page_url with the person, then call get_clarification with request_id.",
+      webhook_source: j.webhook_source ?? "none",
       ...(j.webhook_status !== undefined ? { webhook_status: j.webhook_status } : {}),
     });
   }

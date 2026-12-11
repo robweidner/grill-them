@@ -4,7 +4,7 @@ const CORS = {
   "Access-Control-Allow-Headers": "authorization, content-type, apikey",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-const BASE = "https://grill-them.vercel.app";
+const BASE = (Deno.env.get("BASE_URL") || "https://grillthem.app").replace(/\/+$/, "");
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
@@ -49,9 +49,23 @@ Deno.serve(async (req) => {
     options = body.options as string[];
   }
   let hook: URL | null = null;
+  let webhook_source: "secret" | "request" | "none" = "none";
+  let perKey: string | undefined;
   if (body.webhook_url != null) {
     hook = typeof body.webhook_url === "string" ? safeWebhook(body.webhook_url) : null;
     if (!hook) return json({ error: "invalid_webhook_url", detail: "must be a public https URL" }, 400);
+    webhook_source = "request";
+  } else if (recipient) {
+    // Route by recipient label to a webhook URL stored as a secret: WEBHOOK_<SLUG>
+    const slug = recipient.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    const secretUrl = slug ? Deno.env.get(`WEBHOOK_${slug}`) : undefined;
+    if (secretUrl) {
+      hook = safeWebhook(secretUrl);
+      if (hook) {
+        webhook_source = "secret";
+        perKey = Deno.env.get(`WEBHOOK_KEY_${slug}`);
+      }
+    }
   }
 
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -80,11 +94,11 @@ Deno.serve(async (req) => {
   const answer_url = `${BASE}/api/answer`;
   const status_url = `${BASE}/api/status?id=${row.id}`;
   const answer_page_url = `${BASE}/a/${row.id}?t=${token}`;
-  const out: Record<string, unknown> = { request_id: row.id, answer_token: token, answer_url, answer_page_url, status_url, expires_at: row.expires_at };
+  const out: Record<string, unknown> = { request_id: row.id, answer_token: token, answer_url, answer_page_url, status_url, expires_at: row.expires_at, webhook_source };
 
   if (hook) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    const wk = Deno.env.get("GRILL_WEBHOOK_KEY");
+    const wk = perKey || Deno.env.get("GRILL_WEBHOOK_KEY");
     if (wk) headers.Authorization = `Bearer ${wk}`;
     out.webhook_auth = wk ? "bearer" : "none";
     try {
