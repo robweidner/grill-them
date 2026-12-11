@@ -107,6 +107,8 @@ Deno.serve(async (req) => {
       if (ur.ok) asker_user_id = (await ur.json()).id ?? null;
     } catch { /* ignore, anonymous */ }
   }
+  // /app creates must be owned: an unlinked grill is invisible to its sender under owner RLS.
+  if (source === "app" && !asker_user_id) return json({ error: "unauthorized" }, 401);
   const ins = await fetch(`${sbUrl}/rest/v1/grills`, {
     method: "POST",
     headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=representation" },
