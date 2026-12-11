@@ -1,4 +1,7 @@
 import SignInButton from "@/components/SignInButton";
+import TryItButton from "@/components/TryItButton";
+import AnsweredCounter from "@/components/AnsweredCounter";
+import ShareButton from "@/components/ShareButton";
 const REPO = "https://github.com/robweidner/grill-them";
 
 const steps = [
@@ -10,7 +13,7 @@ const steps = [
   {
     n: "02",
     title: "The right person gets pinged",
-    body: "They get a secure single-question link, or a ping in the channel they already use: Slack, Grok Bot, or email.",
+    body: "They get a private 1-tap link, or their own bot gets woken by a webhook. No sign-in, no app to install.",
   },
   {
     n: "03",
@@ -19,36 +22,42 @@ const steps = [
   },
 ];
 
-const sizes = [
+type UseCase = { tag: string; title: string; before: string; flow: string[]; live: string[]; next: string[] };
+
+const useCases: UseCase[] = [
   {
     tag: "Personal",
-    via: "via Grok Bot",
-    body: "Grilling between people.",
-    points: [
-      "A contact book of the people you grill",
-      "Pre-built questions plus one AI clarifying question",
-      "A confirm step before anything is sent",
-      "A webhook wakes their Grok Bot",
+    title: "Christmas gifts and dinner plans, without the homework.",
+    before: "Stop texting “What do you want?” and handing your friends homework.",
+    flow: [
+      "Your AI asks one sharp question: “Cozy, useful, or a splurge?”",
+      "Their AI, or a 1-tap phone link, suggests thoughtful answers in context",
+      "They tap once",
+      "Your AI picks up where it left off and books, buys, or plans",
     ],
+    live: ["1-tap answer link, no sign-in", "Webhook wakes their bot (e.g. Grok)", "Answer flows back to your agent over MCP"],
+    next: ["Contact book of the people you grill", "Their AI drafts the answer for them"],
   },
   {
     tag: "Work",
-    via: "via Slack",
-    body: "Grilling a feature request into shape.",
-    points: [
-      "A feature request lands in the channel",
-      "Clarifying questions go out in-channel",
-      "Answers collected where the team already talks",
-      "Ends as a clean Linear ticket",
+    title: "Vague request in, ready-to-build ticket out.",
+    before: "“Can we add invites?” lands in Slack. Your agent stalls. Nobody owns the follow-up.",
+    flow: [
+      "Grill Them asks the requester the questions the build actually needs",
+      "Answers are collected where the team already talks",
+      "Ends as a clean, ready-to-build Linear ticket",
+      "Consultants and agencies: replace intake forms and the first discovery call with “Answer with my AI”",
     ],
+    live: ["Any agent asks via one MCP tool call", "Dashboard of every open question", "Per-recipient secret webhook routing"],
+    next: ["Slack in-channel grilling", "Linear ticket hand-off", "Discovery intake links"],
   },
 ];
 
 const stack = [
-  { title: "Supabase Postgres", body: "Row-level security keeps every question and answer scoped to the right people." },
-  { title: "Edge Functions", body: "Host the MCP tools and handle delivery and replies." },
-  { title: "Supabase Auth", body: "Sign-in for the people on both sides of a grill." },
-  { title: "MCP", body: "Any agent can plug in and ask for clarification the same way." },
+  { title: "Postgres + locked RLS", body: "RLS on, no client policies. Askers read only their own grills; everything else goes through the service role." },
+  { title: "4 Edge Functions", body: "grill, answer, status and mcp: token checks, delivery and secret-routed webhooks." },
+  { title: "Supabase Auth", body: "Google sign-in for askers. Recipients never need an account." },
+  { title: "Streamable HTTP MCP", body: "Any agent plugs in and asks for clarification with one tool call." },
 ];
 
 const platforms = ["Grok Bot", "Claude", "ChatGPT", "Webhooks to anything"];
@@ -132,64 +141,95 @@ export default function Home() {
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
         <Logo />
         <nav className="hidden items-center gap-7 text-sm text-white/60 md:flex">
+          <a href="#uses" className="transition hover:text-white">Use cases</a>
           <a href="#how" className="transition hover:text-white">How it works</a>
-          <a href="#sizes" className="transition hover:text-white">Grill sizes</a>
           <a href="#stack" className="transition hover:text-white">Stack</a>
-          <a href="#pricing" className="transition hover:text-white">Pricing</a>
         </nav>
         <div className="flex items-center gap-3">
-          <a
-            href={REPO}
-            target="_blank"
-            rel="noreferrer"
-            className="hidden rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium transition hover:border-ember/50 hover:bg-white/10 sm:block"
-          >
-            GitHub
-          </a>
+          <ShareButton className="hidden sm:block" />
           <SignInButton variant="nav" />
         </div>
       </header>
 
       {/* hero */}
-      <section className="relative z-10 mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-12 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
+      <section className="relative z-10 mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-10 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:pt-16">
         <div>
-          <p className="rise mb-5 inline-flex items-center gap-2 rounded-full border border-ember/30 bg-ember/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-heat">
-            Clarification as a service
-          </p>
+          <div className="rise mb-5 flex flex-wrap items-center gap-2">
+            <p className="inline-flex items-center gap-2 rounded-full border border-ember/30 bg-ember/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-heat">
+              Clarification as a service
+            </p>
+            <AnsweredCounter />
+          </div>
           <h1 className="rise rise-1 text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl">
-            Stop waiting
+            Your AI grills them,
             <br />
-            on answers.
-            <br />
-            <span className="text-fire">Grill them.</span>
+            <span className="text-fire">not you.</span>
           </h1>
           <p className="rise rise-2 mt-6 max-w-xl text-lg leading-relaxed text-white/65">
-            Clarification is the biggest bottleneck in agentic building. Your agent stalls waiting for answers from other
-            people. Grill Them sends the right questions to the right person, collects answers, and keeps your agent moving.
+            Your agent stalls waiting on other people. Grill Them sends one sharp question to the right person. They answer
+            in one tap, and the answer flows straight back so your agent keeps moving.
           </p>
-          <div className="rise rise-3 mt-8 flex flex-wrap items-center gap-3">
-            <a
-              href={REPO}
-              target="_blank"
-              rel="noreferrer"
-              className="bg-fire rounded-full px-6 py-3 text-base font-semibold text-white shadow-[0_12px_40px_-10px_rgba(255,77,31,0.9)] transition hover:brightness-110"
-            >
-              Get grilled
-            </a>
+          <div className="rise rise-3 mt-8 flex flex-wrap items-start gap-3">
+            <TryItButton />
             <SignInButton variant="hero" />
-            <a
-              href="#how"
-              className="rounded-full border border-white/15 px-6 py-3 text-base font-medium text-white/85 transition hover:border-white/30 hover:bg-white/5"
-            >
-              See how it works
-            </a>
           </div>
+          <p className="rise rise-3 mt-4 text-sm text-white/45">
+            No sign-in to try. You&apos;ll answer a real grill from Rob&apos;s AI on your phone or laptop.
+          </p>
           <p className="rise rise-3 mt-6 text-sm text-white/50">
-            Built-in grill-me covers you. <span className="text-white/85">Grill Them covers them.</span>
+            Built-in <code className="text-white/70">/grill-me</code> grills you. <span className="text-white/85">Grill Them grills them.</span>
           </p>
         </div>
         <div className="rise rise-3">
           <ChatCard />
+        </div>
+      </section>
+
+      {/* use cases */}
+      <section id="uses" className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8">
+        <p className="text-xs font-medium uppercase tracking-[0.18em] text-heat">Use cases</p>
+        <h2 className="mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">One loop. Home and work.</h2>
+        <div className="mt-10 grid gap-5 md:grid-cols-2">
+          {useCases.map((u, i) => (
+            <article key={u.tag} className="relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141110] p-7">
+              <div
+                aria-hidden
+                className="absolute -right-16 -top-16 h-48 w-48 rounded-full blur-3xl"
+                style={{ background: i === 0 ? "rgba(255,179,71,0.22)" : "rgba(225,29,46,0.28)" }}
+              />
+              <div className="relative flex flex-1 flex-col">
+                <span className="w-fit rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wider text-white/60">{u.tag}</span>
+                <h3 className="mt-4 text-2xl font-bold leading-snug">{u.title}</h3>
+                <p className="mt-2 text-white/55">{u.before}</p>
+                <ol className="mt-5 space-y-2.5">
+                  {u.flow.map((p, n) => (
+                    <li key={p} className="flex items-start gap-3 text-white/85">
+                      <span className="text-fire mt-0.5 w-5 shrink-0 text-sm font-bold">{n + 1}</span>
+                      {p}
+                    </li>
+                  ))}
+                </ol>
+                <div className="mt-6 grid gap-4 border-t border-white/10 pt-5 sm:grid-cols-2">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live tonight
+                    </p>
+                    <ul className="mt-2 space-y-1.5 text-sm text-white/70">
+                      {u.live.map((x) => <li key={x}>{x}</li>)}
+                    </ul>
+                  </div>
+                  <div>
+                    <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/45">
+                      <span className="h-1.5 w-1.5 rounded-full bg-white/30" /> Coming next
+                    </p>
+                    <ul className="mt-2 space-y-1.5 text-sm text-white/50">
+                      {u.next.map((x) => <li key={x}>{x}</li>)}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </article>
+          ))}
         </div>
       </section>
 
@@ -206,38 +246,6 @@ export default function Home() {
               <span className="text-fire text-3xl font-bold">{s.n}</span>
               <h3 className="mt-4 text-xl font-semibold">{s.title}</h3>
               <p className="mt-2 leading-relaxed text-white/60">{s.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* grill sizes */}
-      <section id="sizes" className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-heat">Grill sizes</p>
-        <h2 className="mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">Pick your heat.</h2>
-        <div className="mt-10 grid gap-5 md:grid-cols-2">
-          {sizes.map((g, i) => (
-            <div key={g.tag} className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#141110] p-7">
-              <div
-                aria-hidden
-                className="absolute -right-16 -top-16 h-48 w-48 rounded-full blur-3xl"
-                style={{ background: i === 0 ? "rgba(255,179,71,0.22)" : "rgba(225,29,46,0.28)" }}
-              />
-              <div className="relative">
-                <div className="flex items-baseline gap-3">
-                  <h3 className="text-2xl font-bold">{g.tag}</h3>
-                  <span className="text-sm text-white/45">{g.via}</span>
-                </div>
-                <p className="mt-2 text-white/60">{g.body}</p>
-                <ul className="mt-5 space-y-2.5">
-                  {g.points.map((p) => (
-                    <li key={p} className="flex items-start gap-3 text-white/80">
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ember" />
-                      {p}
-                    </li>
-                  ))}
-                </ul>
-              </div>
             </div>
           ))}
         </div>
@@ -264,52 +272,21 @@ export default function Home() {
         </div>
       </section>
 
-      {/* pricing */}
-      <section id="pricing" className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8">
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-xs font-medium uppercase tracking-[0.18em] text-heat">Pricing</p>
-          <span className="rounded-full border border-white/15 px-2 py-0.5 text-[10px] uppercase tracking-wider text-white/50">planned</span>
-        </div>
-        <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Two ways to grill.</h2>
-        <div className="mt-10 grid gap-5 md:grid-cols-2">
-          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-7">
-            <h3 className="text-lg font-semibold text-white/85">Bring your own keys</h3>
-            <p className="mt-3 text-5xl font-bold">
-              $10<span className="text-lg font-medium text-white/45">/mo</span>
-            </p>
-            <p className="mt-3 text-white/55">Planned pricing for teams that bring their own model keys.</p>
-          </div>
-          <div className="glow-card rounded-2xl border border-ember/30 bg-[#141110] p-7">
-            <h3 className="text-lg font-semibold text-heat">On-platform</h3>
-            <p className="mt-3 text-5xl font-bold">
-              $50<span className="text-lg font-medium text-white/45">/mo</span>
-            </p>
-            <p className="mt-3 text-white/55">Planned pricing with everything handled on the platform.</p>
-          </div>
-        </div>
-      </section>
-
       {/* final cta */}
       <section className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8">
         <div className="relative overflow-hidden rounded-3xl border border-ember/25 bg-[#141110] px-6 py-16 text-center">
           <div aria-hidden className="absolute inset-x-0 bottom-[-60%] h-[120%] bg-[radial-gradient(closest-side,rgba(255,77,31,0.35),transparent)]" />
-          <div className="relative">
+          <div className="relative flex flex-col items-center">
             <h2 className="text-4xl font-bold tracking-tight sm:text-5xl">
               Your agent is waiting.
               <br />
               <span className="text-fire">Go grill them.</span>
             </h2>
-            <p className="mx-auto mt-4 max-w-xl text-white/60">
-              Built-in grill-me covers you. Grill Them covers them.
-            </p>
-            <a
-              href={REPO}
-              target="_blank"
-              rel="noreferrer"
-              className="bg-fire mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-[0_12px_40px_-10px_rgba(255,77,31,0.9)] transition hover:brightness-110"
-            >
-              Get grilled
-            </a>
+            <p className="mx-auto mt-4 max-w-xl text-white/60">Feel the loop yourself. It takes five seconds.</p>
+            <div className="mt-8 flex flex-wrap items-start justify-center gap-3">
+              <TryItButton />
+              <ShareButton className="px-6 py-3 text-base" />
+            </div>
           </div>
         </div>
       </section>
@@ -317,9 +294,10 @@ export default function Home() {
       <footer className="relative z-10 border-t border-white/5">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 py-8 text-sm text-white/45 sm:flex-row sm:px-8">
           <p>Built live at Supabase Builder Day Austin, Dec 10, 2026</p>
-          <a href={REPO} target="_blank" rel="noreferrer" className="transition hover:text-white">
-            github.com/robweidner/grill-them
-          </a>
+          <div className="flex items-center gap-5">
+            <a href="/app" className="transition hover:text-white">Dashboard</a>
+            <a href={REPO} target="_blank" rel="noreferrer" className="transition hover:text-white">GitHub</a>
+          </div>
         </div>
       </footer>
     </main>

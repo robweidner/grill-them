@@ -1,0 +1,114 @@
+"use client";
+import { useEffect, useRef } from "react";
+import { stateOf, timeLabel, type Grill } from "@/lib/grills";
+import { shareLead, shareMessage, type Tone } from "@/lib/share";
+import MessageBubble from "@/components/MessageBubble";
+import ToneToggle from "@/components/ToneToggle";
+import { CheckIcon, CloseIcon, CopyIcon, LinkIcon, OpenIcon, ShareIcon } from "@/components/icons";
+
+export type ShareMeta = { context?: string; tone: Tone };
+
+// Amber and pulsing while we wait, green the moment the answer lands.
+export function StatusPill({ grill, long = false }: { grill: Grill; long?: boolean }) {
+  const state = stateOf(grill);
+  const shape = `inline-flex shrink-0 items-center gap-2 rounded-full border font-medium ${long ? "px-3 py-1.5 text-xs" : "px-2.5 py-1 text-[10px] uppercase tracking-wider"}`;
+  if (state === "answered")
+    return <span className={`${shape} badge-pop border-emerald-400/50 bg-emerald-500/20 text-emerald-200`}><span className="h-2 w-2 rounded-full bg-emerald-400" />Answered!</span>;
+  if (state === "expired") return <span className={`${shape} border-white/15 text-white/45`}>Expired</span>;
+  return (
+    <span className={`${shape} border-amber-300/40 bg-amber-300/10 text-amber-200`}>
+      <span className="pulse-amber h-2 w-2 rounded-full bg-amber-300" />
+      {long ? `Waiting for ${grill.recipient || "an answer"}…` : "Waiting"}
+    </span>
+  );
+}
+
+const action = "inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold transition active:scale-[0.98]";
+const secondary = `${action} basis-[40%] border border-white/15 bg-white/[0.05] text-white/90 hover:border-white/30 hover:bg-white/10 sm:basis-0`;
+
+type Props = {
+  grill: Grill; link?: string; meta: ShareMeta; canShare: boolean; copied: string; unsaved: boolean;
+  onCopy: (key: string, text: string) => void; onShare: (text: string) => void; onTone: (tone: Tone) => void; onClose: () => void;
+};
+
+export default function ShareCard({ grill, link, meta, canShare, copied, unsaved, onCopy, onShare, onTone, onClose }: Props) {
+  const state = stateOf(grill);
+  const box = useRef<HTMLElement>(null);
+  const primary = useRef<HTMLButtonElement>(null);
+
+  // A new card takes the stage: bring it into view and put "Copy message" one key press away.
+  useEffect(() => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    primary.current?.focus({ preventScroll: true });
+  }, []);
+
+  const parts = { recipient: grill.recipient, context: meta.context, question: grill.question, tone: meta.tone };
+  const who = grill.recipient || "them";
+
+  return (
+    <section
+      ref={box}
+      aria-label="Ready to share"
+      className={`pop-in relative mb-6 scroll-mt-28 rounded-3xl border p-5 sm:p-6 ${
+        state === "answered" ? "border-emerald-400/40 bg-[#0f1613]/95 shadow-[0_30px_80px_-30px_rgba(16,185,129,0.55)]" : "glow-card border-ember/30 bg-[#141110]/95"
+      }`}
+    >
+      <button type="button" onClick={onClose} aria-label="Close share card" className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full text-white/50 transition hover:bg-white/10 hover:text-white">
+        <CloseIcon />
+      </button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pr-9">
+        <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
+          {state === "answered" ? <>{grill.recipient || "They"} <span className="text-emerald-300">answered!</span></> : state === "expired" ? "This grill expired" : <>Ready to <span className="text-fire">share!</span></>}
+        </h2>
+        <span role="status"><StatusPill grill={grill} long /></span>
+      </div>
+
+      {state === "answered" ? (
+        <>
+          <p className="mt-2 text-sm text-white/60">{grill.question}</p>
+          <div className="pop-in mt-4 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-4">
+            <p className="text-lg font-semibold leading-snug text-white">{grill.answer}</p>
+            <p className="mt-1.5 text-xs text-emerald-100/70">{[grill.answered_by, timeLabel(grill.answered_at)].filter(Boolean).join(" · ")}</p>
+          </div>
+          <button type="button" onClick={onClose} className={`${action} mt-4 w-full border border-white/15 bg-white/[0.05] text-white/90 hover:bg-white/10 sm:w-auto sm:flex-none`}>Done</button>
+        </>
+      ) : state === "expired" || !link ? (
+        <p className="mt-2 text-sm text-white/60">
+          {state === "expired" ? "Nobody answered within 24 hours. Send a fresh grill below." : "This grill's link is not saved in this browser."}
+        </p>
+      ) : (
+        <>
+          <p className="mt-1.5 text-sm text-white/60">Paste this anywhere you already talk to {who}. One tap to answer, no sign-in.</p>
+          <MessageBubble className="mt-4" lead={shareLead(parts)} link={link} />
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            <span className="text-xs text-white/40">Tone</span>
+            <ToneToggle compact value={meta.tone} onChange={onTone} />
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              ref={primary}
+              type="button"
+              onClick={() => onCopy(`m:${grill.id}`, shareMessage(parts, link))}
+              className={`${action} bg-fire basis-full text-base text-white shadow-[0_14px_40px_-12px_rgba(255,77,31,0.9)] hover:brightness-110 sm:basis-0 sm:text-sm`}
+            >
+              {copied === `m:${grill.id}` ? <><CheckIcon />Copied!</> : <><CopyIcon />Copy message</>}
+            </button>
+            <button type="button" onClick={() => onCopy(`l:${grill.id}`, link)} className={secondary}>
+              {copied === `l:${grill.id}` ? <><CheckIcon />Copied!</> : <><LinkIcon />Copy link</>}
+            </button>
+            {canShare && (
+              <button type="button" onClick={() => onShare(shareMessage(parts, link))} className={secondary}><ShareIcon />Share…</button>
+            )}
+            <a href={link} target="_blank" rel="noopener noreferrer" className={secondary}><OpenIcon />Open answer link</a>
+          </div>
+          {unsaved && (
+            <p className="mt-3 rounded-xl border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100" role="alert">
+              This browser could not save the link. Copy it before you close this tab.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

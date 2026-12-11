@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
   const fwd = request.headers.get("x-forwarded-host");
-  const site = SITE(fwd ? `https://${fwd}` : url.origin);
+  const site = SITE(process.env.NODE_ENV !== "development" && fwd ? `https://${fwd}` : url.origin);
   if (code) {
     const store = await cookies();
     const supabase = createServerClient(SUPABASE_URL, SUPABASE_KEY, {
