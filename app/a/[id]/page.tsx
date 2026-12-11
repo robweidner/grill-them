@@ -1,10 +1,11 @@
 "use client";
-import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { displayName } from "@/lib/supabase";
+import { normalizeQuestions, type QuestionSpec } from "@/lib/core/types";
 import SignInButton from "@/components/SignInButton";
 import Confetti from "@/components/Confetti";
-import { CheckIcon } from "@/components/icons";
+import SteppedGrill, { cardClass as card, type GrillSubmission } from "@/components/SteppedGrill";
 
 type Info = {
   request_id?: string;
@@ -13,14 +14,11 @@ type Info = {
   question?: string;
   context?: string | null;
   options?: string[] | null;
+  // Multi-question grills. A legacy grill has only question + options.
+  questions?: QuestionSpec[] | null;
   expires_at?: string;
   error?: string;
 };
-
-const MAX = 400;
-const field =
-  "w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-3 text-base text-white placeholder-white/35 outline-none transition focus:border-amber-300/60 focus:bg-white/[0.08] disabled:opacity-50";
-const card = "w-full max-w-md rounded-3xl border border-white/10 bg-[#17130f]/95 p-6 shadow-2xl sm:p-7";
 
 function Message({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
   return (
@@ -58,7 +56,7 @@ function Done({ asker, answer }: { asker: string; answer: string }) {
         </svg>
       </div>
       <h1 className="relative mt-5 text-2xl font-semibold leading-snug">Got it, thanks! {asker} has your answer.</h1>
-      {answer && <p className="relative mt-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left text-white/85">{answer}</p>}
+      {answer && <p className="relative mt-4 whitespace-pre-line break-words rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left text-white/85">{answer}</p>}
       <p className="relative mt-4 text-white/55">You can close this page.</p>
       <section className="relative mt-6 rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] p-4 text-left">
         <h2 className="font-semibold text-amber-100">Want easy follow-ups?</h2>
@@ -77,14 +75,9 @@ function Answer({ id }: { id: string }) {
 function AnswerForm({ id, t }: { id: string; t: string }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [loadErr, setLoadErr] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [name, setName] = useState("");
-  const [noteOpen, setNoteOpen] = useState(false);
   const [state, setState] = useState<"idle" | "sending" | "done">("idle");
   const [sent, setSent] = useState("");
   const [err, setErr] = useState("");
-  const note = useRef<HTMLTextAreaElement>(null);
 
   const load = useCallback(async () => {
     setLoadErr(false); setInfo(null);
@@ -104,34 +97,29 @@ function AnswerForm({ id, t }: { id: string; t: string }) {
 
   const asker = displayName(info?.asker);
   const sending = state === "sending";
+  // One question or several, legacy or new: the form below only ever sees QuestionSpec[].
+  const questions = useMemo(() => (info ? normalizeQuestions(info) : []), [info]);
+  // Only a grill that came with questions[] gets the structured answers map back.
+  const structured = Array.isArray(info?.questions) && info.questions.length > 0;
 
-  function pick(o: string) {
-    setPicked(o);
-    setText(o.slice(0, MAX));
-    setErr("");
-  }
-
-  function openNote() {
-    setNoteOpen(true);
-    // The field is inert while folded away, so focus it once React has opened it.
-    requestAnimationFrame(() => note.current?.focus());
-  }
-
-  async function submit() {
-    const answer = text.trim();
-    if (!answer || sending) return;
+  async function submit({ answers, summary, name }: GrillSubmission) {
+    if (!summary || sending) return;
     setState("sending"); setErr("");
     try {
       const r = await fetch("/api/answer", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ request_id: id, answer, answered_by: name.trim() || "Answered via link" }),
+        body: JSON.stringify({ request_id: id, ...(structured ? { answers } : {}), answer: summary, answered_by: name || "Answered via link" }),
       });
-      if (r.ok) { setSent(answer); setState("done"); return; }
+      if (r.ok) { setSent(summary); setState("done"); return; }
       const j = await r.json().catch(() => ({}));
       if (j.error === "already_answered") { setInfo((i) => ({ ...(i ?? {}), status: "answered" })); setState("idle"); return; }
       if (j.error === "expired") { setInfo((i) => ({ ...(i ?? {}), status: "expired" })); setState("idle"); return; }
-      setErr(r.status >= 500 ? "Something went wrong on our side. Your answer is still here, try again." : "This link is not valid. Check that you opened the full link.");
+      setErr(
+        r.status >= 500 ? "Something went wrong on our side. Your answer is still here, try again."
+        : [401, 403, 404].includes(r.status) ? "This link is not valid. Check that you opened the full link."
+        : "That answer could not be sent. Check it and try again.",
+      );
     } catch {
       setErr("Couldn't reach the server. Check your connection and try again. Your answer is still here.");
     }
@@ -150,102 +138,10 @@ function AnswerForm({ id, t }: { id: string; t: string }) {
   if (state === "done") return <Done asker={asker} answer={sent} />;
   if (info.status === "answered") return <Message title={`Already answered — ${asker} has your answer.`} body="Nothing more to do here." />;
   if (info.status === "expired") return <Message title="This question has expired." body="No action needed." />;
-  if (info.status !== "pending" || !info.question)
+  if (info.status !== "pending" || questions.length === 0)
     return <Message title="This link is not valid." body="Check that you opened the full link." />;
 
-  const options = info.options ?? [];
-  const hasOptions = options.length > 0;
-  const showNote = !hasOptions || noteOpen;
-  const ready = !!text.trim();
-
-  return (
-    <div className={`${card} pop-in`}>
-      <p className="text-sm font-medium text-amber-300/90">Quick question from {asker}</p>
-      <h1 className="mt-2 text-2xl font-semibold leading-snug">{info.question}</h1>
-      {info.context && <p className="mt-2 text-white/60">{info.context}</p>}
-
-      {hasOptions && (
-        <div className="mt-6 grid gap-2.5" role="radiogroup" aria-label="Choose an answer">
-          {options.map((o, i) => {
-            const on = picked === o;
-            return (
-              <button
-                key={`${i}:${o}`}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                disabled={sending}
-                onClick={() => pick(o)}
-                className={`flex min-h-14 items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left text-base transition active:scale-[0.98] disabled:opacity-50 ${
-                  on
-                    ? "border-amber-300 bg-amber-300/15 font-medium text-white ring-2 ring-amber-300/70 shadow-[0_10px_30px_-12px_rgba(251,191,36,0.6)]"
-                    : "border-white/10 bg-white/[0.04] text-white/85 hover:border-white/25 hover:bg-white/[0.07]"
-                }`}
-              >
-                <span className="min-w-0 break-words">{o}</span>
-                {on ? (
-                  <span className="badge-pop grid h-6 w-6 shrink-0 place-items-center rounded-full bg-amber-300 text-black"><CheckIcon className="h-3.5 w-3.5" /></span>
-                ) : (
-                  <span aria-hidden className="h-6 w-6 shrink-0 rounded-full border border-white/25" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {hasOptions && !noteOpen && (
-        <button type="button" onClick={openNote} disabled={sending} className="mt-4 inline-flex items-center gap-1.5 rounded-full px-1 py-1 text-sm font-medium text-amber-200/90 underline decoration-amber-200/30 underline-offset-4 transition hover:text-amber-100 disabled:opacity-50">
-          {picked ? "Edit or add a note" : "Write your own answer"}
-        </button>
-      )}
-
-      {/* Folds open smoothly: a 0fr to 1fr grid row animates height without measuring anything. */}
-      <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${showNote ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
-        <div className="min-h-0 overflow-hidden" inert={!showNote}>
-          <label className="mt-5 block text-sm text-white/55" htmlFor="ans">
-            {hasOptions ? (picked ? "Edit your answer or add a note" : "Your own answer") : "Your answer"}
-          </label>
-          <textarea
-            id="ans"
-            ref={note}
-            value={text}
-            onChange={(e) => { setText(e.target.value); if (picked && !e.target.value.startsWith(picked)) setPicked(null); }}
-            rows={3}
-            maxLength={MAX}
-            disabled={sending}
-            placeholder="Type a short reply"
-            className={`${field} mt-1.5`}
-          />
-          <p className="mt-1 text-right text-xs text-white/35">{text.length}/{MAX}</p>
-        </div>
-      </div>
-
-      <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} disabled={sending} aria-label="Your name (optional)" placeholder="Your name (optional)" autoComplete="given-name" className={`${field} ${showNote ? "mt-2" : "mt-4"}`} />
-
-      {err && (
-        <p className="mt-3 rounded-xl border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-200" role="alert">{err}</p>
-      )}
-
-      <button
-        type="button"
-        disabled={sending || !ready}
-        aria-busy={sending}
-        onClick={submit}
-        className={`mt-5 flex w-full items-center justify-center gap-2.5 rounded-full px-6 py-4 text-base font-semibold transition ${
-          sending ? "cursor-wait bg-amber-400/60 text-black/70"
-          : ready ? "bg-amber-400 text-black shadow-[0_14px_40px_-12px_rgba(251,191,36,0.75)] hover:bg-amber-300 active:scale-[0.98]"
-          : "cursor-not-allowed border border-white/10 bg-white/[0.06] text-white/35"
-        }`}
-      >
-        {sending && <span aria-hidden className="h-4 w-4 animate-spin rounded-full border-2 border-black/30 border-t-black/80" />}
-        {sending ? "Sending…" : err ? "Retry: send answer" : "Send answer"}
-      </button>
-      {!ready && !sending && (
-        <p className="mt-2.5 text-center text-xs text-white/40">{hasOptions ? "Tap an option, or write your own, to send." : "Type a short reply to send."}</p>
-      )}
-    </div>
-  );
+  return <SteppedGrill asker={asker} context={info.context} questions={questions} sending={sending} error={err} onSubmit={submit} />;
 }
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
