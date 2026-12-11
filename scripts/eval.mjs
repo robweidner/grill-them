@@ -156,9 +156,9 @@ function hasPricing(html) {
   return /\bpricing\b/i.test(html || "") || /id=["']pricing["']/i.test(html || "");
 }
 
-const CLARIFY_HERO = "One quick question. Five seconds. No meeting needed.";
+const CLARIFY_HERO = "One question they can answer in a tap. No app, no account.";
 const CLARIFY_TITLE = `Please Clarify | ${CLARIFY_HERO}`;
-const GRILL_HERO = "Your AI is about to guess. Grill them instead.";
+const GRILL_HERO = "Stop being the copy-paste bottleneck between two AIs.";
 
 function clarifySurface(res) {
   const html = res.text || "";
@@ -176,16 +176,16 @@ function clarifySurface(res) {
   );
   const decoded = decodeEntities(html);
   const warm =
-    decoded.includes("Skip the intake form and the discovery call.") &&
-    decoded.includes("Dinner plans in one tap.") &&
-    decoded.includes("Get the detail your brief is missing.") &&
-    decoded.includes("Async clarification for teams & clients");
+    decoded.includes("Your assistant helps you ask one clear question.") &&
+    decoded.includes("Zero homework for the people you love.") &&
+    decoded.includes("One warm link instead of the intake form.") &&
+    decoded.includes("Calm async clarification · Answer on your own time");
   const dedicated =
     title === CLARIFY_TITLE &&
     h1 === CLARIFY_HERO &&
     ogTitle.includes(CLARIFY_TITLE) &&
     ogSite.includes("Please Clarify") &&
-    ogDesc.some((item) => item.includes("Skip the intake form")) &&
+    ogDesc.some((item) => item.includes("Your assistant helps you ask one clear question.")) &&
     ogImage.some((item) => item.includes("/clarify/social-card")) &&
     twitterTitle.includes(CLARIFY_TITLE) &&
     appName.includes("Please Clarify");
@@ -954,11 +954,12 @@ async function main() {
     const work = html.includes("Vague request in, ready-to-build ticket out.");
     const control =
       header(res, "x-brand-variant") === "grill-them" &&
-      title === GRILL_HERO &&
+      title === `Grill Them: ${GRILL_HERO}` &&
       h1 === GRILL_HERO &&
       metaContents(html, "application-name").includes("Grill Them") &&
       metaContents(html, "og:site_name").includes("Grill Them") &&
-      html.includes(">Grill Them</a>");
+      html.includes("Asynchronous agentic clarification") &&
+      html.includes("Multiplayer grilling");
     const pass = !res.error && res.status === 200 && control && personal && work && !hasPricing(html) && !crashy(html);
     record(
       "Grill Them control brand has Personal and Work pitch and no pricing",

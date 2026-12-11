@@ -3,12 +3,11 @@ import { BRANDS, CLARIFY_PALETTE, isClarifyHost } from "@/lib/cloud/brand";
 
 const { name, metaTitle: title, description } = BRANDS["please-clarify"];
 
-// On pleaseclarify.* the page is the site root, so its canonical URL, share URL and social card
-// all stay on that domain. Everywhere else it lives at /clarify. The host comes from the request, so
-// it is used only when it is a plain hostname on the Please Clarify domain.
+// Only a configured deployment domain may supply absolute metadata URLs.
 export function clarifyMetadataFor(host?: string | null): Metadata {
-  const own = !!host && /^[a-z0-9.-]+(:\d+)?$/i.test(host) && isClarifyHost(host);
-  const base = own ? `https://${host}` : "https://grillthem.app";
+  const domain = process.env.CLARIFY_CANONICAL_HOST?.toLowerCase();
+  const own = !!domain && isClarifyHost(domain) && host?.toLowerCase() === domain;
+  const base = own ? `https://${domain}` : "https://grillthem.app";
   const url = own ? "/" : "/clarify";
   const images = [{ url: "/clarify/social-card", width: 1200, height: 630, alt: title }];
   return {
