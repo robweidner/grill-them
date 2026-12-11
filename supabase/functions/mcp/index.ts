@@ -17,7 +17,7 @@ const TOOLS = [
   {
     name: "ask_for_clarification",
     description:
-      "Send a clarification to a recipient when you are blocked or unsure. A clarification is one round of 1 to 5 questions for one recipient. Provide 2–4 clickable options per question so every harness renders interactive cards. Returns request_id, read_token, answer_page_url (a link the recipient opens to answer), and expires_at (the time the clarification expires). Share or deliver that link, then call get_clarification with both request_id and read_token to wait for the answer. Do not guess when the answer matters.",
+      "Send a clarification to a recipient for the asker (the person or business you work for) when you are blocked or unsure. A clarification is one round of 1 to 5 questions for one recipient. Provide 2–4 clickable options per question so every harness renders interactive cards. Returns request_id, read_token, answer_page_url (a link the recipient opens to answer), and expires_at (the time the clarification expires). Share or deliver that link, then call get_clarification with both request_id and read_token to wait for the answer. Do not guess when the answer matters.",
     inputSchema: {
       type: "object",
       properties: {
@@ -79,7 +79,7 @@ const TOOLS = [
   {
     name: "get_clarification",
     description:
-      "Get the answer to a clarification. Waits up to wait_seconds (max 20) for the recipient to answer. Returns status (pending, answered, expired) and the answer. If pending, call again.",
+      "Get the answer to a clarification that the asker sent. Waits up to wait_seconds (max 20) for the recipient to answer. Returns status (pending, answered, expired) and the answer. If pending, call again.",
     inputSchema: {
       type: "object",
       properties: {
