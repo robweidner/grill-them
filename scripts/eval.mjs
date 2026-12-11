@@ -908,14 +908,18 @@ async function main() {
       data.read_token.length >= 20 &&
       typeof data?.answer_page_url === "string" &&
       data.answer_page_url.includes(`/a/${data.request_id}`) &&
-      Boolean(token);
+      Boolean(token) &&
+      typeof data?.expires_at === "string" &&
+      Date.parse(data.expires_at) > Date.now() &&
+      data?.status === "pending" &&
+      data?.webhook_source === "none";
     if (pass) mcp = { id: data.request_id, t: token, r: data.read_token };
     record(
-      "MCP ask_for_clarification returns read credentials",
+      "MCP ask_for_clarification returns read credentials and expires_at",
       "POST /api/mcp tools/call ask_for_clarification",
       res,
       pass,
-      pass ? `request_id=${data.request_id}` : snippet(raw || res.text),
+      pass ? `request_id=${data.request_id} expires_at=${data.expires_at}` : snippet(raw || res.text),
     );
   }
 
