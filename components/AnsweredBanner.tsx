@@ -15,7 +15,7 @@ export default function AnsweredBanner({ flip, onDismiss, onFollowUp, busy }: { 
         <span aria-hidden>🔔 </span>{flip.recipient || "Your friend"} answered your grill!
       </p>
       <p className="relative mt-1 text-sm text-emerald-50/90">{flip.question}</p>
-      <p className="relative mt-3 rounded-xl bg-white px-4 py-3 text-base font-semibold leading-snug text-emerald-950 shadow-sm">{flip.answer}</p>
+      <p className="relative mt-3 whitespace-pre-line break-words rounded-xl bg-white px-4 py-3 text-base font-semibold leading-snug text-emerald-950 shadow-sm">{flip.answer}</p>
       <p className="relative mt-2 text-xs text-emerald-50/85">{[flip.answered_by, when].filter(Boolean).join(" · ")}</p>
       <div className="mt-3"><FollowUpButton onClick={onFollowUp} disabled={busy} /></div>
       <button

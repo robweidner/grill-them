@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { stateOf, timeLabel, type Grill } from "@/lib/grills";
+import { questionCount, shareQuestion, stateOf, timeLabel, type Grill } from "@/lib/grills";
 import { shareLead, shareMessage, type Tone } from "@/lib/share";
 import FollowUpButton from "@/components/FollowUpButton";
 import MessageBubble from "@/components/MessageBubble";
 import ToneToggle from "@/components/ToneToggle";
 import { CheckIcon, CloseIcon, CopyIcon, LinkIcon, OpenIcon, ShareIcon } from "@/components/icons";
 
-export type ShareMeta = { context?: string; tone: Tone; webhookSource?: "secret" | "none"; webhookStatus?: number | "failed" };
+// webhookSource: "buddy" is a buddy's own bot webhook, "secret" a server-side WEBHOOK_<SLUG> route.
+// inbox: the grill was routed to a signed-in buddy's account, so it is waiting in their Inbox.
+export type ShareMeta = { context?: string; tone: Tone; webhookSource?: "buddy" | "secret" | "none"; webhookStatus?: number | "failed"; inbox?: boolean };
 
 // Amber and pulsing while we wait, green the moment the answer lands.
 export function StatusPill({ grill, long = false }: { grill: Grill; long?: boolean }) {
@@ -45,9 +47,13 @@ export default function ShareCard({ grill, link, meta, canShare, copied, unsaved
     primary.current?.focus({ preventScroll: true });
   }, []);
 
-  const parts = { recipient: grill.recipient, context: meta.context, question: grill.question, tone: meta.tone };
-  const delivered = typeof meta.webhookStatus === "number" && meta.webhookStatus >= 200 && meta.webhookStatus < 300;
+  const parts = { recipient: grill.recipient, context: meta.context, question: shareQuestion(grill), tone: meta.tone };
+  const routed = meta.webhookSource === "buddy" || meta.webhookSource === "secret";
+  const delivered = routed && typeof meta.webhookStatus === "number" && meta.webhookStatus >= 200 && meta.webhookStatus < 300;
+  const inbox = meta.inbox === true || !!grill.recipient_user_id;
   const who = grill.recipient || "them";
+  const count = questionCount(grill);
+  const chip = "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium";
 
   return (
     <section
@@ -69,9 +75,9 @@ export default function ShareCard({ grill, link, meta, canShare, copied, unsaved
 
       {state === "answered" ? (
         <>
-          <p className="mt-2 text-sm text-white/60">{grill.question}</p>
+          <p className="mt-2 text-sm text-white/60">{shareQuestion(grill)}</p>
           <div className="pop-in mt-4 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-4">
-            <p className="text-lg font-semibold leading-snug text-white">{grill.answer}</p>
+            <p className="whitespace-pre-line break-words text-lg font-semibold leading-snug text-white">{grill.answer}</p>
             <p className="mt-1.5 text-xs text-emerald-100/70">{[grill.answered_by, timeLabel(grill.answered_at)].filter(Boolean).join(" · ")}</p>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -85,14 +91,22 @@ export default function ShareCard({ grill, link, meta, canShare, copied, unsaved
         </p>
       ) : (
         <>
-          {meta.webhookSource === "secret" && (
-            <p role="status" className={`mt-3 inline-flex rounded-full border px-3 py-1 text-xs font-medium ${
-              delivered ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : "border-amber-300/40 bg-amber-300/10 text-amber-200"
-            }`}>
-              {delivered ? `⚡ Sent to ${grill.recipient || "bot"}'s Grok Bot` : "Webhook delivery failed — share link below"}
-            </p>
+          {(routed || inbox || count > 1) && (
+            <div className="mt-3 flex flex-wrap gap-2" role="status">
+              {routed && (
+                <span className={`${chip} ${delivered ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : "border-amber-300/40 bg-amber-300/10 text-amber-200"}`}>
+                  {delivered ? `⚡ Sent to ${grill.recipient ? `${grill.recipient}'s` : "their"} bot` : "Bot delivery failed. Share the link below."}
+                </span>
+              )}
+              {inbox && <span className={`${chip} border-sky-300/30 bg-sky-400/10 text-sky-200`}>📥 Inbox</span>}
+              {count > 1 && <span className={`${chip} border-white/15 bg-white/[0.04] text-white/65`}>{count} questions</span>}
+            </div>
           )}
-          <p className="mt-1.5 text-sm text-white/60">Paste this anywhere you already talk to {who}. One tap to answer, no sign-in.</p>
+          <p className="mt-2 text-sm text-white/60">
+            {delivered || inbox
+              ? `Already on its way to ${who}${inbox ? ", waiting in their Grill Them Inbox" : ""}. The link below is a backup you can paste anywhere.`
+              : `Paste this anywhere you already talk to ${who}. One tap to answer, no sign-in.`}
+          </p>
           <MessageBubble className="mt-4" lead={shareLead(parts)} link={link} />
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             <span className="text-xs text-white/40">Tone</span>
