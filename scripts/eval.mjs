@@ -124,7 +124,68 @@ function decodeEntities(value) {
     .replace(/&quot;/g, '"')
     .replace(/&#0*39;|&#x0*27;|&apos;/gi, "'")
     .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">");
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)));
+}
+
+// Elements that run inside a line of text. Their tags join the text with no gap,
+// so "Through <b>Photon</b>" reads "Through Photon", as a visitor sees it.
+const INLINE_TAGS = new Set(
+  "a abbr b bdi bdo cite code data del dfn em i ins kbd label mark q s samp small span strong sub sup time u var".split(" "),
+);
+const VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
+// Content that no visitor sees as page text.
+const UNSEEN_TAGS = new Set(["head", "template", "noscript", "title"]);
+
+function attrValue(attrs, name) {
+  const match = attrs.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
+  return match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? "") : null;
+}
+
+function hiddenByAttrs(attrs) {
+  // The boolean `hidden` attribute. Quoted values are blanked so a label that says "hidden" does not count.
+  if (/(?:^|\s)hidden(?=[\s=/]|$)/i.test(attrs.replace(/"[^"]*"|'[^']*'/g, '""'))) return true;
+  const classes = (attrValue(attrs, "class") || "").split(/\s+/);
+  if (classes.includes("sr-only") || classes.includes("hidden") || classes.includes("invisible")) return true;
+  const style = (attrValue(attrs, "style") || "").replace(/\s+/g, "");
+  return /display:none|visibility:hidden/i.test(style);
+}
+
+// Text a visitor can see: no comments, scripts, styles, attributes or hidden elements.
+// Inline tags are removed without a gap; block tags become a space. Whitespace is normalised.
+function visibleText(html) {
+  const source = String(html || "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ");
+  const stack = [];
+  let out = "";
+  const tokens = source.match(/<\/?[a-zA-Z][\w:-]*(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+|</g) || [];
+  for (const token of tokens) {
+    const tag = token.match(/^<(\/?)([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>$/);
+    const hidden = stack.length > 0 && stack[stack.length - 1].hidden;
+    if (!tag) {
+      if (!hidden) out += token;
+      continue;
+    }
+    const [, closing, rawName, attrs] = tag;
+    const name = rawName.toLowerCase();
+    if (!hidden && !INLINE_TAGS.has(name)) out += " ";
+    if (closing) {
+      const at = stack.map((entry) => entry.name).lastIndexOf(name);
+      if (at >= 0) stack.length = at;
+      continue;
+    }
+    if (VOID_TAGS.has(name) || /\/\s*$/.test(attrs)) continue;
+    stack.push({ name, hidden: hidden || UNSEEN_TAGS.has(name) || hiddenByAttrs(attrs) });
+  }
+  return decodeEntities(out).replace(/\s+/g, " ").trim();
+}
+
+function firstTag(html, tag) {
+  const match = String(html || "").match(new RegExp(`<${tag}\\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\\s\\S]*?)</${tag}\\s*>`, "i"));
+  return match ? { attrs: match[1], inner: match[2], outer: match[0] } : null;
 }
 
 function textOf(html, tag) {
@@ -141,15 +202,6 @@ function metaContents(html, key) {
     out.push(decodeEntities(tag.match(/\bcontent=["']([^"']*)["']/i)?.[1] || ""));
   }
   return out;
-}
-
-function heroBlock(html) {
-  const source = String(html || "");
-  const start = source.search(/<h1\b/i);
-  if (start < 0) return "";
-  const slice = source.slice(start);
-  const end = slice.search(/<\/section>/i);
-  return decodeEntities(end < 0 ? slice.slice(0, 4000) : slice.slice(0, end));
 }
 
 function hasPricing(html) {
@@ -180,32 +232,43 @@ const CLARIFY_RETIRED = [/5 sec/i, /five seconds/i, /\basync\b/i, /through photo
   /\bprovider\b/i, /\banswerer\b/i, /\bsession\b/i, /client record/i, /—/];
 const GRILL_HERO = "Stop being the copy-paste bottleneck between two AIs.";
 
+// The one place "grill" may appear on Please Clarify: the footer link to Grill Them.
+const CLARIFY_GRILL_LINK = "← Open-source developer core: Grill Them";
+
 function clarifySurface(res) {
   const html = res.text || "";
   const title = textOf(html, "title");
-  const h1 = textOf(html, "h1");
-  const hero = heroBlock(html);
+  const h1Tag = firstTag(html, "h1");
+  const h1 = h1Tag ? visibleText(h1Tag.outer) : "";
+  const h1Label = h1Tag ? (attrValue(h1Tag.attrs, "aria-label") || "").replace(/\s+/g, " ").trim() : "";
+  const heroName = h1 === CLARIFY_HERO && h1Label === CLARIFY_HERO;
   const ogTitle = metaContents(html, "og:title");
   const ogSite = metaContents(html, "og:site_name");
   const ogDesc = metaContents(html, "og:description");
   const ogImage = metaContents(html, "og:image");
   const twitterTitle = metaContents(html, "twitter:title");
   const appName = metaContents(html, "application-name");
-  const leaks = [title, h1, hero, ...ogTitle, ...ogSite, ...ogDesc, ...ogImage, ...twitterTitle, ...appName].filter((part) =>
-    part.includes("Grill Them"),
-  );
-  const decoded = decodeEntities(html);
-  // Page text only: script tags carry an `async` attribute that is not copy.
-  const visible = decodeEntities(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " "));
-  const text = visible.replace(/\s+/g, " ").toLowerCase();
-  const missing = CLARIFY_COPY.filter((line) => !text.includes(line.toLowerCase()));
-  const retired = CLARIFY_RETIRED.filter((word) => word.test(visible)).map(String);
+  const metaText = [title, ...ogTitle, ...ogSite, ...ogDesc, ...twitterTitle, ...appName];
+  const text = visibleText(html);
+  const lower = text.toLowerCase();
+  // Take out the footer link to Grill Them. After that, "grill" may not appear anywhere.
+  const footer = firstTag(html, "footer");
+  const grillLinks = footer
+    ? (footer.inner.match(/<a\b[^>]*>[\s\S]*?<\/a\s*>/gi) || []).filter((a) => visibleText(a) === CLARIFY_GRILL_LINK)
+    : [];
+  const withoutLink = grillLinks.length === 1 ? text.replace(CLARIFY_GRILL_LINK, " ") : text;
+  const leaks = [...metaText, withoutLink, h1Label]
+    .filter((part) => /grill/i.test(part))
+    .map((part) => snippet(part.slice(Math.max(0, part.search(/grill/i) - 60)), 140));
+  if (grillLinks.length !== 1) leaks.push(`footer links to Grill Them: ${grillLinks.length}`);
+  const missing = CLARIFY_COPY.filter((line) => !lower.includes(line.toLowerCase()));
+  const retired = CLARIFY_RETIRED.filter((word) => [text, h1Label, ...metaText].some((part) => word.test(part))).map(String);
   // The hero's kitchen counters card and the Architects tab are different samples.
-  const kitchen = text.split("kitchen counters").length - 1;
+  const kitchen = lower.split("kitchen counters").length - 1;
   const warm = missing.length === 0 && retired.length === 0 && kitchen === 1;
   const dedicated =
     title === CLARIFY_TITLE &&
-    h1 === CLARIFY_HERO &&
+    heroName &&
     ogTitle.includes(CLARIFY_TITLE) &&
     ogSite.includes("Please Clarify") &&
     ogDesc.some((item) => item.includes(CLARIFY_DESCRIPTION)) &&
@@ -215,7 +278,7 @@ function clarifySurface(res) {
   const brandHeader = header(res, "x-brand-variant") === "please-clarify";
   const pass =
     !res.error && res.status === 200 && dedicated && warm && !hasPricing(html) && leaks.length === 0 && !crashy(html) && brandHeader;
-  return { pass, title, h1, warm, missing, retired, kitchen, dedicated, brandHeader, leaks };
+  return { pass, title, h1, h1Label, heroName, warm, missing, retired, kitchen, dedicated, brandHeader, leaks };
 }
 
 function statusUrl(id, extra = {}) {
@@ -999,13 +1062,13 @@ async function main() {
     const res = await hit("GET", `${BASE}/clarify`);
     const surface = clarifySurface(res);
     record(
-      "Please Clarify landing has warm copy, dedicated title and OG, and no Grill Them in the hero",
+      "Please Clarify landing has visible warm copy, a matching H1 name, dedicated title and OG, and Grill Them only in the footer link",
       "GET /clarify",
       res,
       surface.pass,
       surface.pass
-        ? "200; Please Clarify title, OG, and hero; warm copy; no pricing; Grill Them absent from hero, title, and OG"
-        : `dedicated=${surface.dedicated}; warm=${surface.warm}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
+        ? "200; Please Clarify title, OG, and hero; H1 name matches; visible warm copy; no pricing; Grill Them only in the footer link"
+        : `dedicated=${surface.dedicated}; heroName=${surface.heroName}; warm=${surface.warm}; missing=${surface.missing.length}; retired=${surface.retired.join(",") || "none"}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
     );
   }
 
@@ -1019,7 +1082,7 @@ async function main() {
       surface.pass,
       surface.pass
         ? "200; x-brand-variant=please-clarify; Please Clarify title, OG, and hero"
-        : `dedicated=${surface.dedicated}; warm=${surface.warm}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
+        : `dedicated=${surface.dedicated}; heroName=${surface.heroName}; warm=${surface.warm}; missing=${surface.missing.length}; retired=${surface.retired.join(",") || "none"}; brand=${surface.brandHeader}; leaks=${surface.leaks.length ? snippet(surface.leaks.join(" | "), 180) : "none"} :: ${snippet(res.text)}`,
     );
   }
 
