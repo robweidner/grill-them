@@ -1,0 +1,13 @@
+project_id = "grill-them"
+
+[functions.grill]
+verify_jwt = false
+
+[functions.answer]
+verify_jwt = false
+
+[functions.status]
+verify_jwt = false
+
+[functions.mcp]
+verify_jwt = false

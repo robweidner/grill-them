@@ -1,3 +1,9 @@
+import {
+  formatAnswersSummary,
+  normalizeAnswers,
+  normalizeQuestionsInput,
+} from "../../../lib/core/schema.ts";
+import { background, identify, notify } from "../_shared/backend.ts";
 // POST /api/answer : Authorization: Bearer <answer_token>, body {request_id, answer, answered_by}
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -16,35 +22,92 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const m = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(\S+)$/i);
   if (!m) return json({ error: "missing_token" }, 401);
-  if (!(req.headers.get("content-type") ?? "").includes("application/json")) return json({ error: "json_required" }, 415);
+  if (!(req.headers.get("content-type") ?? "").includes("application/json")) {
+    return json({ error: "json_required" }, 415);
+  }
   const raw = await req.text();
-  if (raw.length > 10000) return json({ error: "body_too_large" }, 413);
+  if (raw.length > 64000) return json({ error: "body_too_large" }, 413);
   let b: Record<string, unknown>;
-  try { b = JSON.parse(raw); } catch { return json({ error: "invalid_json" }, 400); }
+  try {
+    b = JSON.parse(raw);
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "invalid_json" }, 400);
   const id = b.request_id;
-  const answer = b.answer;
+  let answer = b.answer;
   const by = b.answered_by == null ? null : b.answered_by;
   if (typeof id !== "string" || !UUID.test(id)) return json({ error: "invalid_request_id" }, 400);
-  if (typeof answer !== "string" || !answer.trim() || answer.length > 4000) return json({ error: "invalid_answer", detail: "1 to 4000 chars" }, 400);
-  if (by !== null && (typeof by !== "string" || by.length > 200)) return json({ error: "invalid_answered_by" }, 400);
+  if (
+    (b.answers === undefined || answer !== undefined) &&
+    (typeof answer !== "string" || !answer.trim() || answer.length > 4000)
+  ) return json({ error: "invalid_answer", detail: "1 to 4000 chars" }, 400);
+  if (by !== null && (typeof by !== "string" || by.length > 200)) {
+    return json({ error: "invalid_answered_by" }, 400);
+  }
 
   const hash = await sha256hex(m[1]);
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const H = { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
 
+  let scope = "token_hash=eq." + hash;
+  if (m[1].split(".").length === 3) {
+    const { id: user, apiKey } = await identify(req);
+    if (!user || apiKey) return json({ error: "invalid_token" }, 401);
+    scope = "recipient_user_id=eq." + user;
+  }
+  let answers = null;
+  if (b.answers !== undefined) {
+    const res = await fetch(
+      sbUrl + "/rest/v1/grills?id=eq." + id + "&" + scope + "&select=questions,question,options",
+      { headers: H },
+    );
+    if (!res.ok) return json({ error: "db_error" }, 500);
+    const [row] = await res.json();
+    if (!row) return json({ error: "invalid_token" }, 401);
+    try {
+      const questions = row.questions?.length
+        ? row.questions
+        : normalizeQuestionsInput({ question: row.question, options: row.options });
+      answers = normalizeAnswers(questions, b.answers);
+      answer ??= formatAnswersSummary(questions, answers);
+    } catch {
+      return json({ error: "invalid_answers" }, 400);
+    }
+  }
+  if (typeof answer !== "string") return json({ error: "invalid_answer" }, 400);
   const now = new Date().toISOString();
   // Atomic: only one caller can flip pending -> answered
   const upd = await fetch(
-    `${sbUrl}/rest/v1/grills?id=eq.${id}&token_hash=eq.${hash}&status=eq.pending&expires_at=gt.${encodeURIComponent(now)}`,
-    { method: "PATCH", headers: { ...H, Prefer: "return=representation" },
-      body: JSON.stringify({ status: "answered", answer: answer.trim(), answered_by: by, answered_at: now }) },
+    `${sbUrl}/rest/v1/grills?id=eq.${id}&${scope}&status=eq.pending&expires_at=gt.${
+      encodeURIComponent(now)
+    }`,
+    {
+      method: "PATCH",
+      headers: { ...H, Prefer: "return=representation" },
+      body: JSON.stringify({
+        status: "answered",
+        answers,
+        answer: answer.trim(),
+        answered_by: by,
+        answered_at: now,
+      }),
+    },
   );
   if (!upd.ok) return json({ error: "db_error" }, 500);
-  if ((await upd.json()).length === 1) return json({ ok: true });
+  const [row] = await upd.json();
+  if (row) {
+    if (row.asker_user_id) {
+      background(notify("answer", row.asker_user_id, null, row.question, row.answer));
+    }
+    return json({ ok: true });
+  }
 
   // Diagnose why not
-  const sel = await fetch(`${sbUrl}/rest/v1/grills?id=eq.${id}&token_hash=eq.${hash}&select=status,expires_at`, { headers: H });
+  const sel = await fetch(`${sbUrl}/rest/v1/grills?id=eq.${id}&${scope}&select=status,expires_at`, {
+    headers: H,
+  });
   const rows = sel.ok ? await sel.json() : [];
   if (rows.length === 0) return json({ error: "invalid_token" }, 401);
   if (rows[0].status === "answered") return json({ error: "already_answered" }, 409);

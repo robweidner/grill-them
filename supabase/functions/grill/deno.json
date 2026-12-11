@@ -1,0 +1,1 @@
+{ "imports": { "@/lib/core/schema": "../../../lib/core/schema.ts" } }
