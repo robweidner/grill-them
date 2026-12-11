@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * Live v2 eval for Grill Them security, privacy, and demo invariants.
+ * Live v3 eval for Grill Them security, privacy, and demo invariants.
  *
  *   node scripts/eval.mjs
  *   BASE_URL=https://grillthem.app node scripts/eval.mjs
  *
- * Zero dependencies. Talks only to the deployed site and the public
- * Supabase REST API. Creates two grills labeled for this run (one try_it
- * demo, one MCP ask). It does not edit schema or application code.
+ * Keeps every v2 check, then adds Phase 1 and 2 checks: multi-question
+ * round trips on /api/grill and /api/mcp, Cloud API auth boundaries, and
+ * anon REST lockouts. Zero dependencies. Talks only to the deployed site
+ * and the public Supabase REST API. It does not edit schema or application code.
  */
 
 const BASE = (process.env.BASE_URL || "https://grillthem.app").replace(/\/$/, "");
@@ -159,8 +160,154 @@ async function postAnswer(id, token, answer) {
   });
 }
 
+const Q1_NOTE = `q1 note ${MARKER}`;
+const Q2_NOTE = `q2 note ${MARKER}`;
+
+function multiQuestions() {
+  return [
+    {
+      id: "q1",
+      header: "Fuel",
+      prompt: `Which fuel for the eval grill? marker=${MARKER}`,
+      multiSelect: false,
+      allowOther: true,
+      options: [{ label: "Charcoal" }, { label: "Gas" }, { label: "Pellet" }],
+    },
+    {
+      id: "q2",
+      header: "Sides",
+      prompt: `Which sides for the eval grill? marker=${MARKER}`,
+      multiSelect: true,
+      allowOther: true,
+      options: [{ label: "Corn" }, { label: "Beans" }, { label: "Slaw" }],
+    },
+  ];
+}
+
+function structuredAnswers() {
+  return {
+    q1: { selected: ["Gas"], otherText: Q1_NOTE },
+    q2: { selected: ["Corn", "Beans"], otherText: Q2_NOTE },
+  };
+}
+
+function summaryFor(questions, answers) {
+  return questions
+    .map((q) => `${q.header}: ${[...answers[q.id].selected, answers[q.id].otherText].filter(Boolean).join(", ")}`)
+    .join("\n");
+}
+
+function answersMatch(got, expected) {
+  if (!got || typeof got !== "object" || Array.isArray(got)) return false;
+  const keys = Object.keys(expected);
+  if (Object.keys(got).length !== keys.length) return false;
+  return keys.every((id) => {
+    const row = got[id];
+    const want = expected[id];
+    return Boolean(row) && typeof row === "object" && sameList(row.selected, want.selected) && row.otherText === want.otherText;
+  });
+}
+
+function questionsOk(list) {
+  return (
+    Array.isArray(list) &&
+    list.length === 2 &&
+    list[0]?.id === "q1" &&
+    list[0]?.multiSelect === false &&
+    Array.isArray(list[0]?.options) &&
+    list[0].options.length === 3 &&
+    list[1]?.id === "q2" &&
+    list[1]?.multiSelect === true &&
+    list[1]?.allowOther === true &&
+    Array.isArray(list[1]?.options) &&
+    list[1].options.length === 3
+  );
+}
+
+async function postStructuredAnswer(id, token, answers) {
+  return hit("POST", `${BASE}/api/answer`, {
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ request_id: id, answers, answered_by: "[EVAL]" }),
+  });
+}
+
+async function checkMultiRoundTrip(label, grill) {
+  const questions = multiQuestions();
+  const answers = structuredAnswers();
+  const summary = summaryFor(questions, answers);
+  const skip = { status: 0, ms: 0, error: true, text: "" };
+  if (!grill) {
+    record(`${label}: status returns two questions`, "GET /api/status?id=&t=", skip, false, "skipped: create failed");
+    record(`${label}: structured answers submit`, "POST /api/answer", skip, false, "skipped: create failed");
+    record(
+      `${label}: read token returns answers, summary, and untrusted_note`,
+      "GET /api/status?id=&r=",
+      skip,
+      false,
+      "skipped: create failed",
+    );
+    record(
+      `${label}: answer token hides answer and answers`,
+      "GET /api/status?id=&t= (after answer)",
+      skip,
+      false,
+      "skipped: create failed",
+    );
+    return;
+  }
+
+  {
+    const res = await hit("GET", statusUrl(grill.id, { t: grill.t }));
+    const pass = !res.error && res.status === 200 && questionsOk(res.json?.questions);
+    record(
+      `${label}: status returns two questions`,
+      "GET /api/status?id=&t=",
+      res,
+      pass,
+      pass ? "questions.length=2; q1 single-select; q2 multi-select allowOther" : snippet(res.text),
+    );
+  }
+
+  {
+    const res = await postStructuredAnswer(grill.id, grill.t, answers);
+    const pass = !res.error && res.status === 200 && res.json?.ok === true;
+    record(`${label}: structured answers submit`, "POST /api/answer", res, pass, pass ? "200 {ok:true}" : snippet(res.text));
+  }
+
+  {
+    const res = await hit("GET", statusUrl(grill.id, { r: grill.r }));
+    const match = answersMatch(res.json?.answers, answers);
+    const pass =
+      !res.error && res.status === 200 && match && res.json?.answer === summary && res.json?.untrusted_note === UNTRUSTED;
+    record(
+      `${label}: read token returns answers, summary, and untrusted_note`,
+      "GET /api/status?id=&r=",
+      res,
+      pass,
+      pass
+        ? "answers match; summary matches; untrusted_note set"
+        : `match=${match} answer=${JSON.stringify(res.json?.answer ?? null)} note=${JSON.stringify(res.json?.untrusted_note ?? null)} :: ${snippet(res.text)}`,
+    );
+  }
+
+  {
+    const res = await hit("GET", statusUrl(grill.id, { t: grill.t }));
+    const body = res.json ?? {};
+    const hidden = !Object.prototype.hasOwnProperty.call(body, "answer") && !Object.prototype.hasOwnProperty.call(body, "answers");
+    const leaked = (res.text || "").includes(Q1_NOTE) || (res.text || "").includes(Q2_NOTE);
+    const pass = !res.error && res.status === 200 && body.status === "answered" && hidden && !leaked;
+    record(
+      `${label}: answer token hides answer and answers`,
+      "GET /api/status?id=&t= (after answer)",
+      res,
+      pass,
+      pass ? "200 answered; answer and answers absent" : snippet(res.text),
+    );
+  }
+}
+
 async function main() {
-  console.log("Grill Them live eval v2");
+  console.log("Grill Them live eval v3");
   console.log(`BASE_URL=${BASE}`);
   console.log(`SUPABASE=${SB_URL}`);
   console.log(`marker=${MARKER}`);
@@ -559,6 +706,178 @@ async function main() {
       res,
       pass,
       pass ? `401 ${snippet(res.json?.message || res.json?.code || jsonError(res) || "blocked", 80)}` : snippet(res.text),
+    );
+  }
+
+  let multiGrill = null;
+  {
+    const questions = multiQuestions();
+    const res = await hit("POST", `${BASE}/api/grill`, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        asker: "[EVAL]",
+        question: questions[0].prompt,
+        context: `[EVAL] multi-question live eval ${MARKER}. Safe to ignore.`,
+        questions,
+      }),
+    });
+    const body = res.json && typeof res.json === "object" ? res.json : {};
+    const token = typeof body.answer_token === "string" ? body.answer_token : tokenFromPage(body.answer_page_url);
+    const pass =
+      !res.error &&
+      res.status === 201 &&
+      typeof body.request_id === "string" &&
+      typeof body.read_token === "string" &&
+      Boolean(token);
+    if (pass) multiGrill = { id: body.request_id, t: token, r: body.read_token };
+    record(
+      "multi-question grill create",
+      "POST /api/grill questions[]",
+      res,
+      pass,
+      pass ? `201 request_id=${body.request_id}` : snippet(res.text),
+    );
+  }
+  await checkMultiRoundTrip("grill questions[]", multiGrill);
+
+  let multiMcp = null;
+  {
+    const questions = multiQuestions();
+    const res = await rpc("tools/call", {
+      name: "ask_for_clarification",
+      arguments: {
+        asker: "[EVAL]",
+        question: questions[0].prompt,
+        context: `[EVAL] multi-question MCP live eval ${MARKER}. Safe to ignore.`,
+        questions,
+      },
+    });
+    const { data, raw } = toolPayload(res);
+    const token = tokenFromPage(data?.answer_page_url);
+    const pass =
+      !res.error &&
+      res.status === 200 &&
+      res.json?.result?.isError !== true &&
+      typeof data?.request_id === "string" &&
+      typeof data?.read_token === "string" &&
+      Boolean(token);
+    if (pass) multiMcp = { id: data.request_id, t: token, r: data.read_token };
+    record(
+      "multi-question MCP create",
+      "POST /api/mcp tools/call ask_for_clarification questions[]",
+      res,
+      pass,
+      pass ? `request_id=${data.request_id}` : snippet(raw || res.text),
+    );
+  }
+  await checkMultiRoundTrip("MCP questions[]", multiMcp);
+
+  {
+    const locked = [
+      ["keys route requires auth", "GET /api/keys", "GET", `${BASE}/api/keys`],
+      ["buddies route requires auth", "GET /api/buddies", "GET", `${BASE}/api/buddies`],
+      ["prefs route requires auth", "GET /api/prefs", "GET", `${BASE}/api/prefs`],
+      ["events read requires auth", "GET /api/events", "GET", `${BASE}/api/events`],
+    ];
+    for (const [name, endpoint, method, url] of locked) {
+      const res = await hit(method, url);
+      const leaked = Boolean(res.json?.keys || res.json?.buddies || res.json?.prefs || res.json?.stats);
+      const pass = !res.error && res.status === 401 && !leaked;
+      record(name, endpoint, res, pass, pass ? "401" : snippet(res.text));
+    }
+  }
+
+  {
+    const res = await hit("POST", `${BASE}/api/ai/draft`, {
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    const pass = !res.error && res.status === 401 && !res.json?.questions;
+    record(
+      "ai draft route requires auth",
+      "POST /api/ai/draft",
+      res,
+      pass,
+      pass ? "401" : snippet(res.text),
+    );
+  }
+
+  {
+    const res = await hit("POST", `${BASE}/api/events`, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ brand_variant: "grill-them", event_type: "page_view", session_id: "eval" }),
+    });
+    const pass = !res.error && res.status === 202 && res.json?.ok === true;
+    record(
+      "anonymous page_view event is accepted",
+      "POST /api/events",
+      res,
+      pass,
+      pass ? "202 {ok:true}" : snippet(res.text),
+    );
+  }
+
+  {
+    const res = await hit("POST", `${BASE}/api/grill`, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        asker: "[EVAL]",
+        question: `Should anonymous email be blocked? marker=${MARKER}`,
+        recipient_email: "test@example.com",
+      }),
+    });
+    const pass = !res.error && res.status === 401 && !res.json?.request_id;
+    record(
+      "anonymous recipient_email is unauthorized",
+      "POST /api/grill recipient_email (no auth)",
+      res,
+      pass,
+      pass ? "401" : snippet(res.text),
+    );
+  }
+
+  {
+    const res = await hit("POST", `${BASE}/api/grill`, {
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer gt_live_invalid123",
+      },
+      body: JSON.stringify({
+        asker: "[EVAL]",
+        question: `Should a bogus API key be blocked? marker=${MARKER}`,
+      }),
+    });
+    const pass = !res.error && res.status === 401 && !res.json?.request_id;
+    record(
+      "bogus API key is unauthorized",
+      "POST /api/grill Bearer gt_live_invalid123",
+      res,
+      pass,
+      pass ? "401" : snippet(res.text),
+    );
+  }
+
+  for (const table of ["grills", "api_keys", "grilling_buddies", "brand_events", "profiles"]) {
+    const res = await hit("GET", `${SB_URL}/rest/v1/${table}`, {
+      headers: {
+        apikey: PUBLISHABLE,
+        authorization: `Bearer ${PUBLISHABLE}`,
+        accept: "application/json",
+      },
+    });
+    const leakedRows = Array.isArray(res.json) && res.json.length > 0;
+    const blocked = res.status === 401 || (Array.isArray(res.json) && res.json.length === 0);
+    const pass = !res.error && blocked && !leakedRows;
+    record(
+      `anon REST lockout blocks ${table}`,
+      `GET /rest/v1/${table} (publishable key)`,
+      res,
+      pass,
+      pass
+        ? res.status === 401
+          ? `401 ${snippet(res.json?.message || res.json?.code || jsonError(res) || "blocked", 80)}`
+          : "200 empty array"
+        : snippet(res.text),
     );
   }
 
