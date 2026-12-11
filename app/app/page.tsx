@@ -15,6 +15,7 @@ export default function AppPage() {
   const [email, setEmail] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [events, setEvents] = useState<{ id: number; grill_id: string; event: string; at: string }[]>([]);
   const [ready, setReady] = useState(false);
   const [grills, setGrills] = useState<Grill[]>([]);
   const [links, setLinks] = useState<Record<string, string>>({});
@@ -61,6 +62,21 @@ export default function AppPage() {
     });
     return () => { cancelled = true; if (ch) sb.removeChannel(ch); };
   }, [ready, userId, sb, load]);
+
+  const loadEvents = useCallback(async () => {
+    const { data } = await sb.from("grill_events").select("id,grill_id,event,at").order("at", { ascending: false }).limit(12);
+    if (data) setEvents(data);
+  }, [sb]);
+
+  useEffect(() => {
+    if (!ready || !userId) return;
+    loadEvents();
+    const ch = sb
+      .channel(`grill-events-${userId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "grill_events" }, () => loadEvents())
+      .subscribe();
+    return () => { sb.removeChannel(ch); };
+  }, [ready, userId, sb, loadEvents]);
 
   useEffect(() => {
     if (!ready) return;
@@ -169,6 +185,21 @@ export default function AppPage() {
               )}
             </div>
           ))}
+        </div>
+        <h2 className="mb-3 mt-10 text-sm font-medium uppercase tracking-wider text-white/50">Database activity</h2>
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-xs">
+          {events.length === 0 && <p className="text-white/40">No events yet.</p>}
+          <ul className="space-y-1.5">
+            {events.map((ev) => (
+              <li key={ev.id} className="flex items-center justify-between gap-3 text-white/70">
+                <span>
+                  <span className={`mr-2 inline-block h-1.5 w-1.5 rounded-full ${ev.event === "answered" ? "bg-emerald-400" : ev.event === "expired" ? "bg-white/30" : "bg-ember"}`} />
+                  grill {ev.grill_id.slice(0, 8)} {ev.event}
+                </span>
+                <span className="text-white/40">{new Date(ev.at).toLocaleTimeString()}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </main>
