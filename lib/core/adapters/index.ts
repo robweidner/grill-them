@@ -29,6 +29,8 @@ export type Grill = {
   questions?: QuestionSpec[] | null;
   answer_url?: string;
   answer_page_url?: string;
+  // Grok Bot only: the host a card may reply to, when it is not grillthem.app.
+  answer_host?: string;
 };
 
 // The web harness is the stepped answer page: it renders the normalized questions itself.
@@ -70,6 +72,7 @@ export function compileForHarness(harness: Harness, grill: Grill): Compiled[Harn
         context: grill.context,
         answer_url: need(grill.answer_url, "answer_url", harness),
         answer_page_url: grill.answer_page_url,
+        answer_host: grill.answer_host,
         legacy: !Array.isArray(grill.questions) || grill.questions.length === 0,
       });
     case "slack":
