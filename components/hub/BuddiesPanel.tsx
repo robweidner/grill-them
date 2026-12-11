@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { slugifyBuddy } from "@/lib/core/schema";
+import { isSafeWebhookUrl, slugifyBuddy } from "@/lib/core/schema";
 import { stateOf, type Grill } from "@/lib/grills";
 import FollowUpButton from "@/components/FollowUpButton";
 import { CloseIcon, PlusIcon } from "@/components/icons";
@@ -85,7 +85,7 @@ export default function BuddiesPanel({ sb, state, grills, userId, busy, addSigna
     }
     if (f.channel === "webhook") {
       const url = f.url.trim();
-      if (!/^https:\/\/[^\s]+\.[^\s]+/i.test(url)) { setErr("The webhook must be a public https:// address."); return; }
+      if (!isSafeWebhookUrl(url)) { setErr("The webhook must be a public https:// address."); return; }
       body.webhook_url = url;
       if (f.secret.trim()) body.webhook_secret = f.secret.trim();
     }

@@ -1,30 +1,44 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Sb } from "@/components/hub/api";
 
 type Event = { id: number; grill_id: string; event: string; at: string };
+
+function latest(rows: Event[]): Event[] {
+  return [...new Map(rows.map((row) => [row.id, row])).values()]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id - a.id).slice(0, 12);
+}
 
 // The last few database events on this user's grills, pushed live by Supabase Realtime.
 export default function ActivityFeed({ sb, userId }: { sb: Sb; userId: string }) {
   const [events, setEvents] = useState<Event[]>([]);
 
-  const load = useCallback(async () => {
-    const { data } = await sb.from("grill_events").select("id,grill_id,event,at").order("at", { ascending: false }).limit(12);
-    if (data) setEvents(data as Event[]);
-  }, [sb]);
-
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
+    let active = true;
+    let ticket = 0;
+    async function load() {
+      const mine = ++ticket;
+      const { data, error } = await sb.from("grill_events").select("id,grill_id,event,at").order("at", { ascending: false }).limit(12);
+      if (!active || mine !== ticket) return;
+      setFailed(!!error);
+      if (data) setEvents((current) => latest([...current, ...data as Event[]]));
+    }
     void load();
     const ch = sb
       .channel(`grill-events-${userId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "grill_events" }, () => void load())
-      .subscribe();
-    return () => { void sb.removeChannel(ch); };
-  }, [userId, sb, load]);
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "grill_events" }, ({ new: row }) => {
+        const event = row as Event;
+        if (active) setEvents((current) => latest([event, ...current]));
+      })
+      .subscribe((status) => { if (status === "SUBSCRIBED") void load(); });
+    return () => { active = false; void sb.removeChannel(ch); };
+  }, [userId, sb]);
 
   return (
     <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-xs">
-      {events.length === 0 && <p className="text-white/40">No events yet.</p>}
+      {failed && <p role="alert">Couldn’t load recent activity.</p>}
+      {!failed && events.length === 0 && <p className="text-white/40">No events yet.</p>}
       <ul className="space-y-1.5">
         {events.map((ev) => (
           <li key={ev.id} className="flex items-center justify-between gap-3 text-white/70">

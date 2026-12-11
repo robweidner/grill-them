@@ -66,15 +66,18 @@ export type BuddyBadge = {
 };
 
 export function buddyBadge(b: Buddy): BuddyBadge {
-  if (b.channel_type === "webhook" || b.has_legacy_webhook)
-    return { icon: "🤖", channel: "Grok Bot / Webhook", status: "Connected", tone: "ok", chip: "Connected · Grok Bot", delivers: "bot" };
-  if (b.channel_type === "account") {
-    if (b.status === "invited") return { icon: "✉️", channel: "Account / Email", status: "Invited", tone: "wait", chip: "Invited · Email", delivers: "email" };
-    return b.linked_user_id
-      ? { icon: "📥", channel: "Account / Inbox", status: "Connected", tone: "ok", chip: "Connected · Account", delivers: "inbox" }
-      : { icon: "👤", channel: "Account", status: "Connected", tone: "plain", chip: "Account", delivers: null };
-  }
-  return { icon: "🔗", channel: "Link", status: "Share by link", tone: "plain", chip: "Link", delivers: null };
+  const invited = b.status === "invited";
+  const status = invited ? "Invited" : "Connected";
+  const tone = invited ? "wait" : "ok";
+  const bot = b.channel_type === "webhook" || b.has_legacy_webhook;
+  const channel = b.channel_type === "webhook" ? "Grok Bot / Webhook"
+    : b.channel_type === "link" ? "Link" : b.linked_user_id ? "Account / Inbox" : b.email ? "Account / Email" : "Account";
+  const delivers = bot ? "bot" : b.linked_user_id ? "inbox" : b.email ? "email" : null;
+  return {
+    icon: bot ? "🤖" : delivers === "inbox" ? "📥" : delivers === "email" ? "✉️" : "🔗",
+    channel: b.has_legacy_webhook && b.channel_type !== "webhook" ? `${channel} + Webhook` : channel,
+    status, tone, chip: `${status} · ${bot ? "Grok Bot" : channel}`, delivers,
+  };
 }
 
 export type BuddiesState = { buddies: Buddy[]; state: "loading" | "ready" | "error"; error: string; reload: () => Promise<void> };

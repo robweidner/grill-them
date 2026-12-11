@@ -78,14 +78,14 @@ export const activePresetId = (f: Form): string | undefined => {
   return PRESET_SIGNATURES.find(([, s]) => s === sig)?.[0];
 };
 
-// POST /api/ai/draft -> builder rows. A default "Question 2" header is dropped so the server can number it again.
+// POST /api/ai/draft -> builder rows.
 export function questionsFromDraft(specs: QuestionSpec[]): QDraft[] {
-  return specs.slice(0, MAX_QUESTIONS).map((s) => {
+  return specs.slice(0, MAX_QUESTIONS).map((s, index) => {
     const details: Details = {};
     for (const o of s.options ?? []) if (o.description || o.recommended) details[o.label] = { ...(o.description ? { description: o.description } : {}), ...(o.recommended ? { recommended: true } : {}) };
     const header = (s.header ?? "").trim();
     return newQuestion({
-      header: /^question \d+$/i.test(header) ? "" : header.slice(0, HEADER_MAX),
+      header: header.slice(0, HEADER_MAX) || `Question ${index + 1}`,
       prompt: s.prompt ?? "",
       multi: s.multiSelect === true,
       options: optionsFrom((s.options ?? []).map((o) => o.label)),
@@ -94,7 +94,7 @@ export function questionsFromDraft(specs: QuestionSpec[]): QDraft[] {
   });
 }
 
-export type QuestionPayload = { id: string; header?: string; prompt: string; multiSelect: boolean; allowOther: true; options: QuestionOption[] };
+export type QuestionPayload = { id: string; header: string; prompt: string; multiSelect: boolean; allowOther: true; options: QuestionOption[] };
 
 // The questions[] the API accepts, or the first problem to show the person. Untouched extra rows are skipped.
 export function buildQuestions(f: Form): { questions: QuestionPayload[]; error?: string } {
@@ -115,7 +115,7 @@ export function buildQuestions(f: Form): { questions: QuestionPayload[]; error?:
       options.push({ label, ...(description ? { description } : {}), ...(extra?.recommended ? { recommended: true } : {}) });
     }
     const header = q.header.trim().slice(0, HEADER_MAX).trim();
-    questions.push({ id: `q${i + 1}`, ...(header ? { header } : {}), prompt, multiSelect: q.multi, allowOther: true, options });
+    questions.push({ id: `q${i + 1}`, header: header || `Question ${i + 1}`, prompt, multiSelect: q.multi, allowOther: true, options });
   }
   return { questions };
 }

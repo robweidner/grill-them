@@ -217,7 +217,7 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
       const body: Record<string, unknown> = { source: "app", asker: me, question: questions[0].prompt, questions };
       if (recipient) body.recipient = recipient;
       if (context) body.context = context;
-      if (buddy) body.buddy_id = buddy.id;
+      if (f.buddyId || buddy) body.buddy_id = f.buddyId ?? buddy?.id;
       if (f.parent) body.parent_grill_id = f.parent.id; // makes the follow-up part of that grill's thread
       const r = await fetch("/api/grill", {
         method: "POST",
@@ -249,7 +249,7 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
         id, recipient: recipient || null, question: questions[0].prompt, status: "pending", answer: null, answered_by: null, answered_at: null,
         expires_at: typeof j.expires_at === "string" ? j.expires_at : null, created_at: new Date().toISOString(),
         asker: me, context: context || null,
-        questions: questions.map((q, i) => ({ ...q, header: q.header ?? `Question ${i + 1}` })),
+        questions,
         parent_grill_id: f.parent?.id ?? null, buddy_id: buddy?.id ?? null,
         asker_user_id: user.id, recipient_user_id: buddy?.linked_user_id ?? null, source: "app",
       };

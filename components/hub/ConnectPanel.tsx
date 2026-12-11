@@ -12,7 +12,7 @@ const KEY_PLACEHOLDER = "<YOUR_KEY>";
 type Agent = "claude" | "grok" | "codex";
 type Snippet = { title: string; note?: string; code: string };
 
-// Setup text per agent. `key` is the placeholder, or the key just created while it is still on screen.
+// Setup snippets keep credentials out of copied examples.
 function snippetsFor(agent: Agent, key: string): { intro: string; steps: Snippet[]; skill: string } {
   if (agent === "claude")
     return {
@@ -153,8 +153,7 @@ export default function ConnectPanel({ sb, userEmail, copied, onCopy }: Props) {
     setSaving(false);
   }
 
-  const snippetKey = fresh?.key ?? KEY_PLACEHOLDER;
-  const setup = snippetsFor(agent, snippetKey);
+  const setup = snippetsFor(agent, KEY_PLACEHOLDER);
   const prefsDirty = !!prefs && !!saved
     && (prefs.email_on_answer !== saved.email_on_answer || prefs.email_on_incoming !== saved.email_on_incoming || (prefs.notify_email ?? "").trim() !== (saved.notify_email ?? ""));
 
@@ -186,7 +185,6 @@ export default function ConnectPanel({ sb, userEmail, copied, onCopy }: Props) {
               <CopyButton id="key:fresh" text={fresh.key} copied={copied} onCopy={onCopy}>Copy key</CopyButton>
               <button type="button" onClick={() => setFresh(null)} className={pill}>I saved it</button>
             </div>
-            <p className="mt-2 text-xs text-amber-100/70">Until you close this, the setup snippets below include the key, ready to paste.</p>
           </div>
         )}
 
@@ -251,8 +249,7 @@ export default function ConnectPanel({ sb, userEmail, copied, onCopy }: Props) {
           ))}
         </div>
         <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white/55">
-          {fresh ? "These snippets carry your new key. " : <>Replace <code className="font-mono text-amber-200">{KEY_PLACEHOLDER}</code> with a key from above. </>}
-          Then teach the agent how to ask well with the skill at <code className="font-mono text-white/80">{setup.skill}</code> in the Grill Them repo.
+          Replace <code className="font-mono text-amber-200">{KEY_PLACEHOLDER}</code> with your key. Then teach the agent how to ask well with the skill at <code className="font-mono text-white/80">{setup.skill}</code> in the Grill Them repo.
         </p>
       </section>
 

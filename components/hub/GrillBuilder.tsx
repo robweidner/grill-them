@@ -121,7 +121,7 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
   const [drafting, setDrafting] = useState(false);
   const [draftErr, setDraftErr] = useState("");
   // Questions set aside when switching to Quick, so switching back to Extensive loses nothing.
-  const stash = useRef<QDraft[]>([]);
+  const stash = useRef<{ firstKey: number; rest: QDraft[] } | null>(null);
 
   const solo = f.questions.length === 1;
   const full = f.questions.length >= MAX_QUESTIONS;
@@ -145,11 +145,11 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
 
   function setMode(mode: "quick" | "extensive") {
     if (mode === "quick" && !solo) {
-      stash.current = f.questions.slice(1);
+      stash.current = { firstKey: first.key, rest: f.questions.slice(1) };
       set({ questions: f.questions.slice(0, 1) });
     } else if (mode === "extensive" && solo) {
-      const back = stash.current.length ? stash.current : [newQuestion()];
-      stash.current = [];
+      const back = stash.current?.firstKey === first.key ? stash.current.rest : [newQuestion()];
+      stash.current = null;
       set({ questions: [...f.questions, ...back].slice(0, MAX_QUESTIONS) });
     }
   }
@@ -168,8 +168,10 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
       const questions = questionsFromDraft(Array.isArray(j.questions) ? j.questions : []);
       if (!questions.length) throw new Error("The draft came back empty. Try a more specific goal.");
       const context = typeof j.context === "string" ? j.context.trim() : "";
-      stash.current = [];
-      set({ questions, context, rawContext: !!context, drafted: j.poweredBy === "ai" ? "ai" : "fallback" });
+      stash.current = null;
+      setForm((current) => current === f
+        ? { ...current, questions, context, rawContext: !!context, drafted: j.poweredBy === "ai" ? "ai" : "fallback" }
+        : current);
     } catch (x) {
       setDraftErr(messageOf(x, "Could not draft that. Try again."));
     }
@@ -194,7 +196,8 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
                 key={p.id}
                 type="button"
                 aria-pressed={on}
-                onClick={() => { onClearErr(); stash.current = []; setForm(formFromPreset(p)); }}
+                disabled={busy}
+                onClick={() => { onClearErr(); stash.current = null; setForm(formFromPreset(p)); }}
                 className={`group rounded-2xl border px-3.5 py-3 text-left transition active:scale-[0.97] ${
                   on ? "border-ember/70 bg-ember/15 shadow-[0_10px_30px_-14px_rgba(255,106,26,0.9)]" : "border-white/10 bg-white/[0.04] hover:border-ember/40 hover:bg-white/[0.07]"
                 }`}
@@ -394,7 +397,7 @@ export default function GrillBuilder({ sb, form: f, setForm, buddies, busy, err,
               {busy ? "Creating…" : f.parent ? "Send follow-up" : solo ? "Grill them" : `Grill them · ${f.questions.length} questions`}
             </button>
             {isDirty(f) && !busy && (
-              <button type="button" onClick={() => { onClearErr(); stash.current = []; setGoal(""); setDraftErr(""); setForm(blankForm(f.tone)); }} className="rounded-full px-3 py-2 text-sm text-white/45 transition hover:text-white">Clear</button>
+              <button type="button" onClick={() => { onClearErr(); stash.current = null; setGoal(""); setDraftErr(""); setForm(blankForm(f.tone)); }} className="rounded-full px-3 py-2 text-sm text-white/45 transition hover:text-white">Clear</button>
             )}
           </div>
         </form>

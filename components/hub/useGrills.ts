@@ -42,15 +42,31 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
     let rows: Grill[];
     try {
       // RLS already limits rows to these two cases. The explicit filter keeps the query on its indexes.
-      const { data, error } = await sb
+      const query = () => sb
         .from("grills")
         .select(GRILL_COLUMNS)
         .or(`asker_user_id.eq.${userId},recipient_user_id.eq.${userId}`)
         .order("created_at", { ascending: false })
-        .limit(PAGE);
+        .order("id", { ascending: false });
+      const { data, error } = await query().limit(PAGE);
       if (mine !== ticket.current) return; // a newer request owns the list now
       if (error || !data) { setLoadErr(error?.message || "Could not load your grills."); return; }
       rows = data as unknown as Grill[];
+      // Keep the recent history, plus every grill in the 24-hour answering window.
+      // A burst of outbound traffic must not hide a still-answerable Inbox row.
+      const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      let page = rows;
+      while (page.length === PAGE) {
+        const last = page[page.length - 1];
+        if (Date.parse(last.created_at) < Date.parse(cutoff)) break;
+        const more = await query().gte("created_at", cutoff)
+          .or(`created_at.lt.${last.created_at},and(created_at.eq.${last.created_at},id.lt.${last.id})`)
+          .limit(PAGE);
+        if (mine !== ticket.current) return;
+        if (more.error || !more.data) throw new Error("Could not load the rest of the answering window.");
+        page = more.data as unknown as Grill[];
+        rows = rows.concat(page);
+      }
     } catch {
       if (mine === ticket.current) setLoadErr("Could not reach the server.");
       return;
@@ -122,6 +138,7 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
     document.addEventListener("visibilitychange", wake);
     return () => {
       stopped = true;
+      ticket.current++;
       kick.current = () => {};
       clearTimeout(timer);
       window.removeEventListener("focus", wake);
@@ -147,7 +164,7 @@ export function useGrills(sb: Sb, userId: string, onIncoming: (fresh: Grill[]) =
 
   // Show a grill the moment it is created, and remember it as pending so a fast answer still counts as a flip.
   const track = useCallback((row: Grill) => {
-    (seen.current ??= new Map()).set(row.id, row.status);
+    seen.current?.set(row.id, row.status);
     pending.current ||= row.status === "pending";
     ticket.current++; // a poll already in flight predates this grill: ignore its snapshot
     setGrills((gs) => [row, ...gs.filter((g) => g.id !== row.id)]);
