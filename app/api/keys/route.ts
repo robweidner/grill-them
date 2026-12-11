@@ -9,7 +9,7 @@ export const GET = route(async (_, db, user) => {
 });
 export const POST = route(async (req, db, user) => {
   const name = field((await body(req)).name, 120);
-  const key = "gt_live_" + randomBytes(24).toString("base64url");
+  const key = "gt_live_" + randomBytes(32).toString("base64url");
   const { data } = await db.from("api_keys").insert({
     name,
     user_id: user,

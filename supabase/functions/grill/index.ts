@@ -1,4 +1,9 @@
-import { isSafeWebhookUrl, normalizeQuestionsInput, slugifyBuddy } from "../../../lib/core/schema.ts";
+import {
+  isSafeWebhookUrl,
+  normalizeQuestionsInput,
+  ownsLegacyWebhooks,
+  slugifyBuddy,
+} from "../../../lib/core/schema.ts";
 import { suggestOptionsWithAI } from "../../../lib/cloud/ai.ts";
 import { background, identify, notify, rows, UUID } from "../_shared/backend.ts";
 import { postBuddyWebhook } from "../_shared/webhook.ts";
@@ -86,7 +91,12 @@ Deno.serve(async (req) => {
   }
   const identity = demo ? { id: null, apiKey: false } : await identify(req);
   const asker_user_id = identity.id ?? null;
-  if (!asker_user_id && (source === "app" || identity.apiKey || body.buddy_id || body.parent_grill_id)) {
+  // recipient_email sends mail and writes to another account's inbox, so it needs an accountable caller.
+  if (
+    !asker_user_id &&
+    (source === "app" || identity.apiKey || body.buddy_id || body.parent_grill_id ||
+      body.recipient_email != null)
+  ) {
     return json({ error: "unauthorized" }, 401);
   }
   const brand_variant = body.brand_variant ?? "grill-them";
@@ -129,7 +139,11 @@ Deno.serve(async (req) => {
     hook = new URL(buddy.webhook_url);
     perKey = buddy.webhook_secret;
     webhook_source = "buddy";
-  } else if (!demo && (buddy || recipient)) {
+  } else if (
+    // Legacy secrets: anonymous callers behave as before; a signed-in caller must be an operator account.
+    !demo && (buddy || recipient) &&
+    (!asker_user_id || ownsLegacyWebhooks(asker_user_id, Deno.env.get("LEGACY_WEBHOOK_USER_IDS")))
+  ) {
     const slug = (buddy?.slug || slugifyBuddy(recipient!)).toUpperCase().replace(/-/g, "_");
     const url = slug && Deno.env.get("WEBHOOK_" + slug);
     if (url && isSafeWebhookUrl(url)) {
@@ -138,12 +152,15 @@ Deno.serve(async (req) => {
       webhook_source = "secret";
     }
   }
-  if (!demo && Deno.env.get("AI_GATEWAY_API_KEY")) {
+  // Paid model calls are for signed-in or API-key callers only; anonymous grills keep their own options.
+  if (asker_user_id && Deno.env.get("AI_GATEWAY_API_KEY")) {
     await Promise.all(questions.map(async (q) => {
       if (!q.options.length) q.options = await suggestOptionsWithAI(q.prompt, context ?? undefined);
     }));
   }
-  const options = body.questions === undefined && Array.isArray(body.options)
+  // The legacy options column stays an array of strings, as answer pages and bots expect.
+  const options = body.questions === undefined && Array.isArray(body.options) &&
+      body.options.every((o) => typeof o === "string")
     ? body.options
     : questions[0].options.map((o) => o.label);
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));

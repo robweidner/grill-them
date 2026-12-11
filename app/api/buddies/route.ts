@@ -1,5 +1,5 @@
 import { body, email, idParam, response, route } from "@/lib/cloud/server";
-import { field, isSafeWebhookUrl, slugifyBuddy } from "@/lib/core/schema";
+import { field, isSafeWebhookUrl, ownsLegacyWebhooks, slugifyBuddy } from "@/lib/core/schema";
 const columns =
   "id,owner_user_id,display_name,slug,channel_type,email,linked_user_id,webhook_url,status,created_at";
 export const GET = route(async (_, db, user) => {
@@ -7,13 +7,14 @@ export const GET = route(async (_, db, user) => {
     "owner_user_id",
     user,
   ).throwOnError();
+  const legacy = ownsLegacyWebhooks(user, process.env.LEGACY_WEBHOOK_USER_IDS);
   return response({
     buddies: data.map((row) => {
       const { webhook_secret, ...buddy } = row;
       return {
         ...buddy,
         has_webhook_secret: Boolean(webhook_secret),
-        has_legacy_webhook: Boolean(
+        has_legacy_webhook: legacy && Boolean(
           process.env["WEBHOOK_" + buddy.slug.toUpperCase().replace(/-/g, "_")],
         ),
       };

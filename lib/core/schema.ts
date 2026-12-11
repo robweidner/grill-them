@@ -83,6 +83,10 @@ export function formatAnswersSummary(questions: QuestionSpec[], answers: Record<
 }
 export const slugifyBuddy = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// WEBHOOK_<SLUG> secrets belong to the operator. A recipient label alone must never route
+// another signed-in account's grill (and its answer token) to the operator's bot.
+export const ownsLegacyWebhooks = (userId: string, allowlist = "") =>
+  allowlist.split(",").map((id) => id.trim().toLowerCase()).includes(userId.toLowerCase());
 export function isSafeWebhookUrl(value: unknown): boolean {
   try {
     const u = new URL(field(value, 2048));

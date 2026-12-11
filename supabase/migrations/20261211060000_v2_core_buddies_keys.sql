@@ -4,10 +4,23 @@ create table if not exists public.profiles (
 );
 create or replace function public.handle_new_user_profile() returns trigger
 language plpgsql security definer set search_path='' as $$
+declare
+ v_name text := coalesce(new.raw_user_meta_data->>'full_name',new.raw_user_meta_data->>'name',split_part(new.email,'@',1));
 begin
- insert into public.profiles(id,email,display_name)
- values(new.id, lower(new.email),coalesce(new.raw_user_meta_data->>'full_name',new.raw_user_meta_data->>'name',split_part(new.email,'@',1)))
- on conflict(id) do update set email=excluded.email,display_name=excluded.display_name;
+ begin
+  -- Keep a display name the user already has: sign-in rewrites raw_user_meta_data every time.
+  insert into public.profiles(id,email,display_name) values(new.id,lower(new.email),v_name)
+  on conflict(id) do update set email=excluded.email,
+   display_name=coalesce(public.profiles.display_name,excluded.display_name);
+ exception when unique_violation then
+  -- Another profile already holds this email. The first owner keeps it; this account gets none.
+  insert into public.profiles(id,display_name) values(new.id,v_name)
+  on conflict(id) do update set email=null;
+ end;
+ return new;
+exception when others then
+ -- This runs inside the auth.users write. A profile failure must never block sign-in.
+ raise warning 'handle_new_user_profile failed for %: %',new.id,sqlerrm;
  return new;
 end $$;
 drop trigger if exists handle_new_user_profile on auth.users;
@@ -15,7 +28,7 @@ create trigger handle_new_user_profile after insert or update of email,raw_user_
 for each row execute function public.handle_new_user_profile();
 insert into public.profiles(id,email,display_name)
 select id,lower(email),coalesce(raw_user_meta_data->>'full_name',raw_user_meta_data->>'name',split_part(email,'@',1))
-from auth.users where email is not null on conflict(id) do nothing;
+from auth.users where email is not null order by created_at on conflict do nothing;
 alter table public.profiles enable row level security;
 revoke all on public.profiles from anon,authenticated;
 grant select,update(display_name) on public.profiles to authenticated;
