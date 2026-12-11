@@ -22,11 +22,13 @@ const steps = [
   },
 ];
 
-type UseCase = { tag: string; title: string; before: string; flow: string[]; live: string[]; next: string[] };
+type UseCase = { tag: string; title: string; before: string; demo: string; caption: string; flow: string[]; live: string[]; next: string[] };
 
 const useCases: UseCase[] = [
   {
     tag: "Personal",
+    demo: "personal-demo",
+    caption: "Simulated walkthrough. The 1-tap answer link and the answered alert are live tonight.",
     title: "Christmas gifts and dinner plans, without the homework.",
     before: "Stop texting “What do you want?” and handing your friends homework.",
     flow: [
@@ -40,6 +42,8 @@ const useCases: UseCase[] = [
   },
   {
     tag: "Work",
+    demo: "work-demo",
+    caption: "Simulated walkthrough. Slack in-channel grilling and the Linear hand-off are coming next.",
     title: "Vague request in, ready-to-build ticket out.",
     before: "“Can we add invites?” lands in Slack. Your agent stalls. Nobody owns the follow-up.",
     flow: [
@@ -97,6 +101,25 @@ function Logo() {
       </span>
       Grill Them
     </a>
+  );
+}
+
+// Clips come from scripts/record-demos.mjs. Muted and inline so phones autoplay them; the poster covers the load.
+function Demo({ name, label }: { name: string; label: string }) {
+  return (
+    <video
+      autoPlay
+      loop
+      muted
+      playsInline
+      controls
+      preload="metadata"
+      poster={`/demos/${name}.jpg`}
+      aria-label={label}
+      className="aspect-video w-full rounded-xl border border-white/10 bg-black"
+    >
+      <source src={`/demos/${name}.mp4`} type="video/mp4" />
+    </video>
   );
 }
 
@@ -194,14 +217,6 @@ export default function Home() {
             Your agent stalls waiting on other people. Grill Them sends one sharp question to the right person. They answer
             in one tap, and the answer flows straight back so your agent keeps moving.
           </p>
-          <div className="rise rise-2 mt-6 grid max-w-xl gap-3 sm:grid-cols-2">
-            {modes.map((m) => (
-              <div key={m.tag} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
-                <p className="text-xs font-semibold uppercase tracking-wider text-heat">{m.tag}</p>
-                <p className="mt-1 text-sm leading-snug text-white/65">{m.line}</p>
-              </div>
-            ))}
-          </div>
           <div className="rise rise-3 mt-8 flex flex-wrap items-start gap-3">
             <TryItButton />
             <SignInButton variant="hero" />
@@ -209,6 +224,15 @@ export default function Home() {
           <p className="rise rise-3 mt-4 text-sm text-white/45">
             No sign-in to try. You&apos;ll answer a real grill from Rob&apos;s AI on your phone or laptop.
           </p>
+          {/* Below the button on purpose: above it, these pushed "Try it now" under the fold on a 720px-tall screen. */}
+          <div className="rise rise-3 mt-6 grid max-w-xl gap-3 sm:grid-cols-2">
+            {modes.map((m) => (
+              <div key={m.tag} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-heat">{m.tag}</p>
+                <p className="mt-1 text-sm leading-snug text-white/65">{m.line}</p>
+              </div>
+            ))}
+          </div>
           <p className="rise rise-3 mt-6 text-sm text-white/50">
             Built-in <code className="text-white/70">/grill-me</code> grills you. <span className="text-white/85">Grill Them grills them.</span>
           </p>
@@ -238,7 +262,7 @@ export default function Home() {
             </div>
           ))}
         </div>
-        <div className="mt-5 grid gap-5 md:grid-cols-2">
+        <div className="mt-5 grid gap-5">
           {useCases.map((u, i) => (
             <article key={u.tag} className="relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141110] p-7">
               <div
@@ -250,6 +274,10 @@ export default function Home() {
                 <span className="w-fit rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wider text-white/60">{u.tag}</span>
                 <h3 className="mt-4 text-2xl font-bold leading-snug">{u.title}</h3>
                 <p className="mt-2 text-white/55">{u.before}</p>
+                <figure className="mt-5">
+                  <Demo name={u.demo} label={`${u.tag} use case demo`} />
+                  <figcaption className="mt-2 text-xs text-white/45">{u.caption}</figcaption>
+                </figure>
                 <ol className="mt-5 space-y-2.5">
                   {u.flow.map((p, n) => (
                     <li key={p} className="flex items-start gap-3 text-white/85">
@@ -279,6 +307,17 @@ export default function Home() {
               </div>
             </article>
           ))}
+          <article className="grid items-center gap-6 rounded-2xl border border-emerald-400/25 bg-[#141110] p-7 lg:grid-cols-[1.5fr_1fr]">
+            <Demo name="live-try-it" label="Recording of the live Try It flow" />
+            <div>
+              <span className="w-fit rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wider text-emerald-200">Real recording</span>
+              <h3 className="mt-4 text-2xl font-bold leading-snug">The live Try It, start to finish.</h3>
+              <p className="mt-2 text-white/55">
+                This one is not simulated. It is this site, recorded while a visitor taps Try it now, answers a real grill, and gets the confirmation.
+              </p>
+              <div className="mt-5"><TryItButton /></div>
+            </div>
+          </article>
         </div>
       </section>
 
