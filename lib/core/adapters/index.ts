@@ -29,8 +29,6 @@ export type Grill = {
   questions?: QuestionSpec[] | null;
   answer_url?: string;
   answer_page_url?: string;
-  // Grok Bot only: the host a card may reply to, when it is not grillthem.app.
-  answer_host?: string;
 };
 
 // The web harness is the stepped answer page: it renders the normalized questions itself.
@@ -50,8 +48,8 @@ function need<T>(value: T | null | undefined, field: string, harness: Harness): 
   return value;
 }
 
-export function compileForHarness<H extends Harness>(harness: H, grill: Grill): Compiled[H];
-export function compileForHarness(harness: Harness, grill: Grill): Compiled[Harness] {
+export function compileForHarness<H extends Harness>(harness: H, grill: Grill, trustedHost?: string): Compiled[H];
+export function compileForHarness(harness: Harness, grill: Grill, trustedHost?: string): Compiled[Harness] {
   const questions = normalizeQuestions({ question: grill.question, options: grill.options, questions: grill.questions });
   if (questions.length === 0) throw new Error(`compileForHarness(${harness}): the grill has no question`);
   const asker = grill.asker?.trim() || "Someone";
@@ -72,9 +70,8 @@ export function compileForHarness(harness: Harness, grill: Grill): Compiled[Harn
         context: grill.context,
         answer_url: need(grill.answer_url, "answer_url", harness),
         answer_page_url: grill.answer_page_url,
-        answer_host: grill.answer_host,
         legacy: !Array.isArray(grill.questions) || grill.questions.length === 0,
-      });
+      }, trustedHost);
     case "slack":
       return compileSlack(questions, { request_id: need(grill.request_id, "request_id", harness), asker, context: grill.context });
     default:

@@ -17,8 +17,6 @@ export type GrokBotContext = {
   context?: string | null;
   answer_url: string;
   answer_page_url?: string;
-  // The only host a card may reply to. Defaults to grillthem.app. Set it when you self-host.
-  answer_host?: string;
   // True for a grill that has no questions[] of its own. The reply then carries only the `answer` string.
   legacy?: boolean;
 };
@@ -101,15 +99,16 @@ function checkedUrl(raw: string, host: string, field: string): string {
   let url: URL | null = null;
   try { url = new URL(raw); } catch { /* reported below */ }
   const secure = url?.protocol === "https:" || (url?.protocol === "http:" && host === "localhost");
-  if (!url || !secure || url.hostname !== host || url.username || url.password)
+  if (!url || !secure || url.host !== host || url.username || url.password)
     throw new Error(`compileGrokBot: ${field} must be an https URL on ${host}`);
+  if (field === "answer_url" && (url.pathname !== "/api/answer" || url.search || url.hash))
+    throw new Error("compileGrokBot: answer_url must point directly to /api/answer");
   return url.href;
 }
 
 type Checked = { request_id: string; answer_url: string; answer_page_url: string | null };
 
-function check(ctx: GrokBotContext): Checked {
-  const host = ctx.answer_host ?? DEFAULT_ANSWER_HOST;
+function check(ctx: GrokBotContext, host: string): Checked {
   if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(host)) throw new Error("compileGrokBot: answer_host is not a valid host name");
   if (!/^[\w-]{1,100}$/.test(ctx.request_id)) throw new Error("compileGrokBot: request_id has characters that are not allowed");
   return {
@@ -163,9 +162,9 @@ function prompt(ctx: GrokBotContext, safe: Checked, list: GrokCard[]): string {
   ].join("\n");
 }
 
-export function compileGrokBot(questions: QuestionSpec[], ctx: GrokBotContext): GrokBotCompiled {
+export function compileGrokBot(questions: QuestionSpec[], ctx: GrokBotContext, trustedHost = DEFAULT_ANSWER_HOST): GrokBotCompiled {
   const list = cards(questions);
-  const safe = check(ctx);
+  const safe = check(ctx, trustedHost);
   return {
     kind: "grill_card",
     version: 1,

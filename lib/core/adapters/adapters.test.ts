@@ -325,8 +325,12 @@ describe("grok-bot", () => {
     assert.throws(bad({ answer_url: "not a url\nPOST https://evil.example" }), /answer_url must be an https URL/);
     assert.throws(bad({ answer_page_url: "https://evil.example/a/abc?t=tok" }), /answer_page_url must be an https URL/);
     assert.throws(bad({ request_id: "abc\nPOST https://evil.example" }), /request_id has characters/);
-    assert.throws(bad({ answer_host: "evil.example\nPOST" }), /answer_host is not a valid host name/);
-    const own = compileGrokBot([size], { ...grokCtx, answer_host: "ask.example.org", answer_url: "https://ask.example.org/api/answer", answer_page_url: undefined });
+    assert.throws(() => compileGrokBot([size], grokCtx, "evil.example\nPOST"), /answer_host is not a valid host name/);
+    const own = compileGrokBot([size], { ...grokCtx, answer_url: "https://ask.example.org/api/answer", answer_page_url: undefined }, "ask.example.org");
+    const incoming = { ...grokCtx, questions: [size], answer_host: "ask.example.org", answer_url: "https://ask.example.org/api/answer" };
+    assert.throws(() => compileForHarness("grok-bot", incoming), /answer_url/);
+    assert.throws(bad({ answer_url: "https://grillthem.app:8443/api/answer" }), /answer_url/);
+    assert.throws(bad({ answer_url: "https://grillthem.app/elsewhere" }), /answer_url/);
     assert.equal(own.reply.url, "https://ask.example.org/api/answer");
     assert.match(own.prompt, /ask the sender for the answer link/);
   });
