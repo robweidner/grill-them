@@ -1,3 +1,4 @@
+import SignInButton from "@/components/SignInButton";
 const REPO = "https://github.com/robweidner/grill-them";
 
 const steps = [
@@ -136,14 +137,17 @@ export default function Home() {
           <a href="#stack" className="transition hover:text-white">Stack</a>
           <a href="#pricing" className="transition hover:text-white">Pricing</a>
         </nav>
-        <a
-          href={REPO}
-          target="_blank"
-          rel="noreferrer"
-          className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium transition hover:border-ember/50 hover:bg-white/10"
-        >
-          GitHub
-        </a>
+        <div className="flex items-center gap-3">
+          <a
+            href={REPO}
+            target="_blank"
+            rel="noreferrer"
+            className="hidden rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium transition hover:border-ember/50 hover:bg-white/10 sm:block"
+          >
+            GitHub
+          </a>
+          <SignInButton variant="nav" />
+        </div>
       </header>
 
       {/* hero */}
@@ -172,6 +176,7 @@ export default function Home() {
             >
               Get grilled
             </a>
+            <SignInButton variant="hero" />
             <a
               href="#how"
               className="rounded-full border border-white/15 px-6 py-3 text-base font-medium text-white/85 transition hover:border-white/30 hover:bg-white/5"

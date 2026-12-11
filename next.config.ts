@@ -5,7 +5,7 @@ const FN = "https://zllvbbqyylomeqqpyllu.supabase.co/functions/v1";
 
 const nextConfig: NextConfig = {
   async rewrites() {
-    return ["grill", "answer", "status"].map((name) => ({
+    return ["grill", "answer", "status", "mcp"].map((name) => ({
       source: `/api/${name}`,
       destination: `${FN}/${name}`,
     }));

@@ -1,7 +1,7 @@
 // POST /api/grill : create a clarifying question, return a single-use answer token.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
+  "Access-Control-Allow-Headers": "authorization, content-type, apikey",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const BASE = "https://grill-them.vercel.app";
@@ -58,17 +58,29 @@ Deno.serve(async (req) => {
   const token_hash = await sha256hex(token);
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  // Optional signed-in user: a valid Supabase user JWT links the grill to them.
+  let asker_user_id: string | null = null;
+  const bearer = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(\S+)$/i);
+  if (bearer && bearer[1].split(".").length === 3) {
+    try {
+      const ur = await fetch(`${sbUrl}/auth/v1/user`, {
+        headers: { apikey: key, Authorization: `Bearer ${bearer[1]}` }, signal: AbortSignal.timeout(4000),
+      });
+      if (ur.ok) asker_user_id = (await ur.json()).id ?? null;
+    } catch { /* ignore, anonymous */ }
+  }
   const ins = await fetch(`${sbUrl}/rest/v1/grills`, {
     method: "POST",
     headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=representation" },
-    body: JSON.stringify({ asker, recipient, question, context, options, token_hash }),
+    body: JSON.stringify({ asker, recipient, question, context, options, token_hash, asker_user_id }),
   });
   if (!ins.ok) return json({ error: "db_error" }, 500);
   const row = (await ins.json())[0];
 
   const answer_url = `${BASE}/api/answer`;
   const status_url = `${BASE}/api/status?id=${row.id}`;
-  const out: Record<string, unknown> = { request_id: row.id, answer_token: token, answer_url, status_url, expires_at: row.expires_at };
+  const answer_page_url = `${BASE}/a/${row.id}?t=${token}`;
+  const out: Record<string, unknown> = { request_id: row.id, answer_token: token, answer_url, answer_page_url, status_url, expires_at: row.expires_at };
 
   if (hook) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -78,7 +90,7 @@ Deno.serve(async (req) => {
     try {
       const r = await fetch(hook, {
         method: "POST", headers, signal: AbortSignal.timeout(8000),
-        body: JSON.stringify({ request_id: row.id, asker, question, context, options, answer_token: token, answer_url }),
+        body: JSON.stringify({ request_id: row.id, asker, question, context, options, answer_token: token, answer_url, answer_page_url }),
       });
       out.webhook_status = r.status;
     } catch { out.webhook_status = "failed"; }
