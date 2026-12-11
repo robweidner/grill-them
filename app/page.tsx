@@ -53,6 +53,31 @@ const useCases: UseCase[] = [
   },
 ];
 
+// The same loop runs two ways. Shown short in the hero and step by step in the use-case section.
+const modes = [
+  {
+    tag: "Agent ↔ Agent",
+    line: "Your AI asks over MCP. A webhook wakes their AI, and they approve its reply in one tap.",
+    steps: [
+      "Your AI calls the Grill Them MCP tool",
+      "A webhook wakes their AI or bot",
+      "Their AI suggests replies in context",
+      "They approve in one tap",
+      "Your AI picks up where it left off",
+    ],
+  },
+  {
+    tag: "Person ↔ Person",
+    line: "Build a grill in the web app and text one 5-second link. No login for them, and you get pinged when they answer.",
+    steps: [
+      "Build a quick grill in the web app, or let your AI draft it",
+      "Share one friendly 5-second link by text or Slack",
+      "They tap an answer on their phone, no login",
+      "You get a notification the moment they answer",
+    ],
+  },
+];
+
 const stack = [
   { title: "Postgres + locked RLS", body: "RLS on, no client policies. Askers read only their own grills; everything else goes through the service role." },
   { title: "4 Edge Functions", body: "grill, answer, status and mcp: token checks, delivery and secret-routed webhooks." },
@@ -169,6 +194,14 @@ export default function Home() {
             Your agent stalls waiting on other people. Grill Them sends one sharp question to the right person. They answer
             in one tap, and the answer flows straight back so your agent keeps moving.
           </p>
+          <div className="rise rise-2 mt-6 grid max-w-xl gap-3 sm:grid-cols-2">
+            {modes.map((m) => (
+              <div key={m.tag} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-heat">{m.tag}</p>
+                <p className="mt-1 text-sm leading-snug text-white/65">{m.line}</p>
+              </div>
+            ))}
+          </div>
           <div className="rise rise-3 mt-8 flex flex-wrap items-start gap-3">
             <TryItButton />
             <SignInButton variant="hero" />
@@ -189,7 +222,23 @@ export default function Home() {
       <section id="uses" className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8">
         <p className="text-xs font-medium uppercase tracking-[0.18em] text-heat">Use cases</p>
         <h2 className="mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">One loop. Home and work.</h2>
-        <div className="mt-10 grid gap-5 md:grid-cols-2">
+        <p className="mt-3 max-w-2xl text-lg text-white/60">It works agent to agent. It works just as well person to person.</p>
+        <div className="mt-8 grid gap-5 md:grid-cols-2">
+          {modes.map((m) => (
+            <div key={m.tag} className="rounded-2xl border border-ember/25 bg-white/[0.03] p-6">
+              <p className="text-sm font-semibold uppercase tracking-wider text-heat">{m.tag}</p>
+              <ol className="mt-4 space-y-2">
+                {m.steps.map((s, n) => (
+                  <li key={s} className="flex items-start gap-3 text-white/85">
+                    <span className="text-fire mt-0.5 w-5 shrink-0 text-sm font-bold">{n + 1}</span>
+                    {s}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+        <div className="mt-5 grid gap-5 md:grid-cols-2">
           {useCases.map((u, i) => (
             <article key={u.tag} className="relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141110] p-7">
               <div
