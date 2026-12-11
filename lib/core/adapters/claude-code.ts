@@ -22,7 +22,7 @@ function questionTexts(questions: QuestionSpec[]): string[] {
     const base = `${q.prompt}${overflowHint(overflow)}`;
     let value = base;
     if (seen.has(value)) value = `${q.header}: ${base}`;
-    if (seen.has(value)) value = `${base} (${i + 1})`;
+    while (seen.has(value)) value += ` (${i + 1})`;
     seen.add(value);
     return value;
   });
@@ -52,7 +52,7 @@ export function parseClaudeAnswer(questions: QuestionSpec[], result: ClaudeAnswe
   const texts = questionTexts(questions);
   const answers: AnswersMap = {};
   questions.forEach((q, i) => {
-    const value = raw[texts[i]] ?? raw[q.prompt];
+    const value = raw[texts[i]];
     if (value == null) return;
     // A multi-select comes back as one "A, B" string. A single answer is kept whole so that typed
     // text with a comma in it stays in one piece.

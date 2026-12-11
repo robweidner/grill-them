@@ -168,7 +168,7 @@ If your bot can use MCP servers, add `https://grillthem.app/api/mcp`. Then call 
 
 ### 3. Deliver the link
 
-- If `webhook_source` is `secret` and `webhook_status` is a 2xx number, the recipient's bot has the cards.
+- If `webhook_source` is `buddy` or `secret`, and `webhook_status` is a 2xx number, the recipient's bot has the cards.
 - If not, give `answer_page_url` to your human. Ask them to send it to the recipient. The page shows the same cards.
 
 Send the link only to your human or the recipient. Keep `read_token` and `status_url` to yourself. They read the answer.

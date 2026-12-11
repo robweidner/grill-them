@@ -1,7 +1,7 @@
 // Grill Them open core (MIT). Zero dependencies.
 // QuestionSpec[] <-> the Codex CLI request_user_input tool: tabbed questions, at most 3 per call, each
 // with a snake_case id, a short header and 2 to 3 mutually exclusive options. Codex adds a free-form
-// "Other" entry to every question (isOther), so that entry is requested and never listed as an option.
+// "Other" entry to every question, so the payload only lists the supplied choices.
 import type { AnswersMap, QuestionSpec } from "../types";
 import { chunk, clip, entryFrom, fitOptions, overflowHint, shownLabel, splitLabels } from "./shared";
 
@@ -11,7 +11,7 @@ const NOTE_PREFIX = /^user_note:\s*/i;
 const MULTI_HINT = " Pick the closest one, or choose Other and list every one that fits.";
 
 export type CodexOption = { label: string; description: string };
-export type CodexQuestion = { id: string; header: string; question: string; isOther: true; options: CodexOption[] };
+export type CodexQuestion = { id: string; header: string; question: string; options: CodexOption[] };
 export type CodexRequestUserInput = { questions: CodexQuestion[] };
 export type CodexCompiled = { tool: "request_user_input"; calls: CodexRequestUserInput[] };
 export type CodexResponse = { answers: Record<string, { answers: string[] }> };
@@ -37,7 +37,6 @@ export function compileCodex(questions: QuestionSpec[]): CodexCompiled {
       header: clip(q.header, CODEX_LIMITS.headerChars),
       // Codex options are mutually exclusive, so a multi-select question collects extra picks as typed text.
       question: `${q.prompt}${overflowHint(overflow)}${q.multiSelect ? MULTI_HINT : ""}`,
-      isOther: true,
       options: [
         ...shown.map((o) => ({ label: shownLabel(o), description: o.description || `Choose "${o.label}".` })),
         ...fillers,
@@ -53,7 +52,7 @@ export function parseCodexAnswer(questions: QuestionSpec[], response: CodexRespo
   const ids = codexIds(questions);
   const answers: AnswersMap = {};
   questions.forEach((q, i) => {
-    const values = raw[ids[i]]?.answers ?? raw[q.id]?.answers;
+    const values = raw[ids[i]]?.answers;
     if (!Array.isArray(values)) return;
     const picks = values
       .filter((v): v is string => typeof v === "string")

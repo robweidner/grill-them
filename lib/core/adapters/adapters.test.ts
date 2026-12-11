@@ -227,7 +227,7 @@ describe("codex", () => {
       assert.match(q.id, /^[a-z][a-z0-9_]*$/);
       assert.ok(q.header.length <= CODEX_LIMITS.headerChars);
       assert.ok(q.options.length >= CODEX_LIMITS.minOptions && q.options.length <= CODEX_LIMITS.maxOptions);
-      assert.equal(q.isOther, true);
+      assert.deepEqual(Object.keys(q).sort(), ["header", "id", "options", "question"]);
       for (const o of q.options) assert.ok(o.label && o.description);
     }
     assert.deepEqual(questions[0].options.map((o) => o.label), ["Medium (Recommended)", "Small", "Large"]);
@@ -496,7 +496,7 @@ describe("compileForHarness", () => {
   it("keeps an Other escape hatch on every harness", () => {
     const mcp = compileForHarness("mcp-elicitation", grill).requestedSchema.properties;
     assert.ok((mcp.size as McpSingleSelect).oneOf.some((c) => c.const === OTHER_VALUE) && "size_other" in mcp);
-    assert.ok(compileForHarness("codex", grill).calls.every((c) => c.questions.every((q) => q.isOther)));
+    assert.ok(compileForHarness("codex", grill).calls.every((c) => c.questions.every((q) => q.options.every((o) => o.label !== OTHER_LABEL))));
     assert.ok(compileForHarness("grok-bot", grill).cards.every((c) => c.choices.some((x) => x.kind === "other")));
     assert.match(JSON.stringify(compileForHarness("slack", grill)), new RegExp(OTHER_VALUE));
     assert.match(JSON.stringify(compileForHarness("slack", { ...grill, questions: [size] })), /Other…/);
@@ -513,5 +513,30 @@ describe("compileForHarness", () => {
     assert.throws(() => compileForHarness("codex", {}), /has no question/);
     assert.throws(() => compileForHarness("slack", { question: "Hi?" }), /grill\.request_id is required/);
     assert.throws(() => compileForHarness("grok-bot", { question: "Hi?", request_id: "x" }), /grill\.answer_url is required/);
+  });
+});
+
+describe("lossless harness responses", () => {
+  it("keeps partial Codex and Claude results scoped to the displayed question", () => {
+    const duplicate = [{ ...size, id: "SIZE" }, size];
+    assert.deepEqual(parseCodexAnswer(duplicate, { answers: { size: { answers: ["Small"] } } }), { SIZE: { selected: ["Small"] } });
+    assert.deepEqual(parseClaudeAnswer(duplicate, { [size.prompt]: "Small" }), { SIZE: { selected: ["Small"] } });
+  });
+
+  it("preserves an exact label when labels differ only by case", () => {
+    const q = { ...size, options: [{ label: "US" }, { label: "us" }] };
+    assert.deepEqual(entryFrom(q, ["us"]), { selected: ["us"] });
+  });
+
+  it("distinguishes real MCP choices and free text from the Other marker", () => {
+    const q = { ...size, options: [{ label: OTHER_VALUE }] };
+    const form = compileMcpElicitation([q, notes]);
+    const choices = (form.requestedSchema.properties.size as McpSingleSelect).oneOf;
+    assert.notEqual(choices[0].const, OTHER_VALUE);
+    const parse = (value: string) => parseMcpElicitationResult([q, notes], {
+      action: "accept", content: { size: value, notes: "Other" },
+    });
+    assert.deepEqual(parse(choices[0].const), { size: { selected: [OTHER_VALUE] }, notes: { selected: [], otherText: "Other" } });
+    assert.deepEqual(parse(OTHER_VALUE), { notes: { selected: [], otherText: "Other" } });
   });
 });

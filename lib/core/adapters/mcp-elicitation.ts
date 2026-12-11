@@ -32,6 +32,13 @@ export function mcpOtherFields(questions: QuestionSpec[]): Record<string, string
   return out;
 }
 
+// A real label may equal the reserved Other value. Encode just that choice.
+function reservedLabelValue(question: QuestionSpec): string {
+  let value = "__listed_other__";
+  while (question.options.some((o) => o.label === value)) value += "_";
+  return value;
+}
+
 function describe(question: QuestionSpec): string {
   const details = rankOptions(question)
     .filter((o) => o.description)
@@ -53,7 +60,7 @@ export function compileMcpElicitation(questions: QuestionSpec[], options: McpEli
     }
     // No `default` on purpose: a pre-selected recommendation turns "accept" into a rubber stamp.
     const choices: Choice[] = [
-      ...rankOptions(q).map((o) => ({ const: o.label, title: shownLabel(o) })),
+      ...rankOptions(q).map((o) => ({ const: o.label === OTHER_VALUE ? reservedLabelValue(q) : o.label, title: shownLabel(o) })),
       { const: OTHER_VALUE, title: OTHER_LABEL },
     ];
     properties[q.id] = q.multiSelect
@@ -84,7 +91,13 @@ export function parseMcpElicitationResult(questions: QuestionSpec[], result: Mcp
     const raw = content[q.id];
     const picks = (Array.isArray(raw) ? raw : [raw]).filter((v): v is string => typeof v === "string");
     const typed = content[otherFields[q.id]];
-    const entry = entryFrom(q, picks, typeof typed === "string" ? typed : "");
+    const hasReservedLabel = q.options.some((o) => o.label === OTHER_VALUE);
+    const listed = picks.filter((v) => v !== OTHER_VALUE).map((v) =>
+      hasReservedLabel && v === reservedLabelValue(q) ? OTHER_VALUE : v
+    );
+    const entry = q.options.length
+      ? entryFrom(q, listed, typeof typed === "string" ? typed : "")
+      : entryFrom(q, [], typeof raw === "string" ? raw : "");
     if (entry) answers[q.id] = entry;
   }
   return answers;

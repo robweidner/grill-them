@@ -61,6 +61,8 @@ const fold = (s: string) => s.trim().toLowerCase();
 export function matchOption(question: QuestionSpec, raw: string): string | null {
   const want = fold(raw);
   if (!want) return null;
+  const exact = question.options.find((o) => o.label === raw) ?? question.options.find((o) => shownLabel(o) === raw);
+  if (exact) return exact.label;
   for (const o of question.options) {
     if (fold(o.label) === want || fold(`${o.label}${RECOMMENDED_SUFFIX}`) === want) return o.label;
   }

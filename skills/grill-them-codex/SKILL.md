@@ -110,7 +110,7 @@ The result has `request_id`, `read_token` and `answer_page_url`.
 
 ## 4. Deliver the link
 
-- If `webhook_source` is `secret` and `webhook_status` is a 2xx number, the recipient's bot has the question. Tell the user that the delivery succeeded.
+- If `webhook_source` is `buddy` or `secret`, and `webhook_status` is a 2xx number, the recipient's bot has the question. Tell the user that the delivery succeeded.
 - If not, give `answer_page_url` to the user. Ask them to send it to the recipient, and say who the recipient is.
 
 The link holds a one-time answer token. Give it only to the user or the recipient. Do not put it in commits, logs, issues or files. Keep `read_token` to yourself. It reads the answer.
