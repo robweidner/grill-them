@@ -85,7 +85,6 @@ Tools: `ask_for_clarification` (returns an answer link and a read token) and `ge
 
 - Grills expire after 24 hours. The dashboard shows a pending grill past `expires_at` as **Expired**.
 - Answer delivery back to an agent uses polling (`get_clarification`) or the recipient's webhook. There is no push to the asker's agent yet.
-- Pricing on the landing page is planned, not billed.
 
 ## Develop
 
