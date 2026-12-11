@@ -2,6 +2,7 @@
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { displayName } from "@/lib/supabase";
+import SignInButton from "@/components/SignInButton";
 import Confetti from "@/components/Confetti";
 import { CheckIcon } from "@/components/icons";
 
@@ -59,6 +60,11 @@ function Done({ asker, answer }: { asker: string; answer: string }) {
       <h1 className="relative mt-5 text-2xl font-semibold leading-snug">Got it, thanks! {asker} has your answer.</h1>
       {answer && <p className="relative mt-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left text-white/85">{answer}</p>}
       <p className="relative mt-4 text-white/55">You can close this page.</p>
+      <section className="relative mt-6 rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] p-4 text-left">
+        <h2 className="font-semibold text-amber-100">Want easy follow-ups?</h2>
+        <p className="mb-4 mt-1 text-sm leading-relaxed text-white/70">Sign in in one tap so {asker} can follow up without another link — or ask someone a quick question yourself.</p>
+        <SignInButton variant="hero" label="Continue with Google" />
+      </section>
     </div>
   );
 }

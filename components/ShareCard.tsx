@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { stateOf, timeLabel, type Grill } from "@/lib/grills";
 import { shareLead, shareMessage, type Tone } from "@/lib/share";
+import FollowUpButton from "@/components/FollowUpButton";
 import MessageBubble from "@/components/MessageBubble";
 import ToneToggle from "@/components/ToneToggle";
 import { CheckIcon, CloseIcon, CopyIcon, LinkIcon, OpenIcon, ShareIcon } from "@/components/icons";
@@ -27,11 +28,12 @@ const action = "inline-flex min-h-12 flex-1 items-center justify-center gap-2 ro
 const secondary = `${action} basis-[40%] border border-white/15 bg-white/[0.05] text-white/90 hover:border-white/30 hover:bg-white/10 sm:basis-0`;
 
 type Props = {
+  onFollowUp: () => void; busy: boolean;
   grill: Grill; link?: string; meta: ShareMeta; canShare: boolean; copied: string; unsaved: boolean;
   onCopy: (key: string, text: string) => void; onShare: (text: string) => void; onTone: (tone: Tone) => void; onClose: () => void;
 };
 
-export default function ShareCard({ grill, link, meta, canShare, copied, unsaved, onCopy, onShare, onTone, onClose }: Props) {
+export default function ShareCard({ grill, link, meta, canShare, copied, unsaved, onFollowUp, busy, onCopy, onShare, onTone, onClose }: Props) {
   const state = stateOf(grill);
   const box = useRef<HTMLElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
@@ -71,7 +73,10 @@ export default function ShareCard({ grill, link, meta, canShare, copied, unsaved
             <p className="text-lg font-semibold leading-snug text-white">{grill.answer}</p>
             <p className="mt-1.5 text-xs text-emerald-100/70">{[grill.answered_by, timeLabel(grill.answered_at)].filter(Boolean).join(" · ")}</p>
           </div>
-          <button type="button" onClick={onClose} className={`${action} mt-4 w-full border border-white/15 bg-white/[0.05] text-white/90 hover:bg-white/10 sm:w-auto sm:flex-none`}>Done</button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <FollowUpButton onClick={onFollowUp} disabled={busy} />
+            <button type="button" onClick={onClose} className={`${action} border border-white/15 bg-white/[0.05] text-white/90 hover:bg-white/10 sm:w-auto sm:flex-none`}>Done</button>
+          </div>
         </>
       ) : state === "expired" || !link ? (
         <p className="mt-2 text-sm text-white/60">

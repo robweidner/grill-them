@@ -5,6 +5,7 @@ import { supabaseBrowser, displayName } from "@/lib/supabase";
 import { GRILL_COLUMNS, stateOf, timeLabel, type Grill } from "@/lib/grills";
 import { PRESETS, contextPhrase, contextSentence, isTone, safeAnswerUrl, shareLead, shareMessage, type Preset, type Tone } from "@/lib/share";
 import { alertState, notifyAnswered, playChime, primeAudio, requestAlerts, type AlertState } from "@/lib/notify";
+import FollowUpButton from "@/components/FollowUpButton";
 import AnsweredBanner, { type Flip } from "@/components/AnsweredBanner";
 import MessageBubble from "@/components/MessageBubble";
 import OptionsBuilder, { blankOptions, optionsFrom, toOptions, type Opt } from "@/components/OptionsBuilder";
@@ -110,6 +111,7 @@ function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBro
   const pending = useRef(true);
   // Restarts the poll loop now (set by the loop itself).
   const kick = useRef<() => void>(() => {});
+  const questionInput = useRef<HTMLTextAreaElement>(null);
   const baseTitle = useRef("Grill Them");
 
   const linksKey = `grill-them:links:${user.id}`;
@@ -355,6 +357,24 @@ function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBro
     setUnseen((n) => Math.max(0, n - 1));
   }
 
+  function followUp(grill: Flip) {
+    const excerpt = (grill.answer || "").trim().replace(/\s+/g, " ").slice(0, 120).trimEnd();
+    setErr("");
+    setF({
+      ...blankForm(f.tone),
+      recipient: grill.recipient || grill.answered_by || "",
+      context: excerpt ? `follow up on "${excerpt}"` : "",
+    });
+    if (card?.id === grill.id) setCard(null);
+    if (flips.some((flip) => flip.id === grill.id)) dismiss(grill.id);
+    requestAnimationFrame(() => {
+      const field = questionInput.current;
+      field?.focus({ preventScroll: true });
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      field?.form?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    });
+  }
+
   function applyPreset(p: Preset) {
     setErr("");
     setF({ recipient: p.recipient, question: p.question, context: p.context, options: optionsFrom(p.options), tone: p.tone });
@@ -401,7 +421,7 @@ function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBro
 
         {flips.length > 0 && (
           <div className="sticky top-3 z-30 mb-6 space-y-3" role="status" aria-live="polite">
-            {flips.slice(0, MAX_BANNERS).map((fl) => <AnsweredBanner key={fl.id} flip={fl} onDismiss={() => dismiss(fl.id)} />)}
+            {flips.slice(0, MAX_BANNERS).map((fl) => <AnsweredBanner key={fl.id} flip={fl} onFollowUp={() => followUp(fl)} busy={busy} onDismiss={() => dismiss(fl.id)} />)}
             {flips.length > MAX_BANNERS && (
               <button type="button" onClick={() => { setFlips([]); setUnseen(0); }} className="w-full rounded-full border border-emerald-300/50 bg-emerald-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-700">
                 +{flips.length - MAX_BANNERS} more answered. Dismiss all
@@ -422,6 +442,8 @@ function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBro
             onCopy={copy}
             onShare={share}
             onTone={(tone) => setTone(cardGrill.id, tone)}
+            onFollowUp={() => followUp(cardGrill)}
+            busy={busy}
             onClose={() => setCard(null)}
           />
         )}
@@ -478,7 +500,7 @@ function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBro
           </div>
           <label className="block">
             <span className={label}>Your one question</span>
-            <textarea className={input} placeholder="What are you in the mood for?" required rows={2} value={f.question} onChange={(e) => setF({ ...f, question: e.target.value })} maxLength={2000} />
+            <textarea ref={questionInput} className={input} placeholder="What are you in the mood for?" required rows={2} value={f.question} onChange={(e) => setF({ ...f, question: e.target.value })} maxLength={2000} />
           </label>
 
           <OptionsBuilder value={f.options} onChange={(options) => setF({ ...f, options })} disabled={busy} />
@@ -534,6 +556,7 @@ function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBro
                     <span className="mt-1 block text-xs text-white/75">{[g.answered_by, timeLabel(g.answered_at)].filter(Boolean).join(" · ")}</span>
                   </div>
                 )}
+                {state === "answered" && <div className="mt-3"><FollowUpButton onClick={() => followUp(g)} disabled={busy} /></div>}
                 {state === "pending" && link && (
                   <div className="mt-3 space-y-2">
                     <input readOnly aria-label="Answer link" value={link} className={`${input} text-xs`} onFocus={(e) => e.target.select()} />

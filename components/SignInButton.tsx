@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase";
 
-export default function SignInButton({ variant = "nav" }: { variant?: "nav" | "hero" }) {
+export default function SignInButton({ variant = "nav", label = "Sign in with Google" }: { variant?: "nav" | "hero"; label?: string }) {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => {
     supabaseBrowser().auth.getSession().then(({ data }) => setSignedIn(!!data.session));
@@ -23,7 +23,7 @@ export default function SignInButton({ variant = "nav" }: { variant?: "nav" | "h
   }
   return (
     <button type="button" onClick={signIn} className={base}>
-      Sign in with Google
+      {label}
     </button>
   );
 }
