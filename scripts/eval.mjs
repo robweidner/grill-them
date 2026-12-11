@@ -587,23 +587,32 @@ async function main() {
     const get = Array.isArray(tools) ? tools.find((t) => t.name === "get_clarification") : null;
     const blob = JSON.stringify(tools ?? []);
     const noWebhook = !blob.includes("webhook_url");
-    const readRequired = Array.isArray(get?.inputSchema?.required) && get.inputSchema.required.includes("read_token");
+    const getRequired = Array.isArray(get?.inputSchema?.required) ? get.inputSchema.required : [];
+    // read_token stays optional: a gt_live_ owner can read by request_id. Unauthenticated
+    // callers are still rejected at runtime with read_token_required.
+    const readTokenDefined = Boolean(get?.inputSchema?.properties?.read_token);
+    const requestIdRequired = getRequired.includes("request_id");
+    const askRequiresQuestion =
+      (Array.isArray(ask?.inputSchema?.required) && ask.inputSchema.required.includes("question")) ||
+      (Array.isArray(ask?.inputSchema?.anyOf) &&
+        ask.inputSchema.anyOf.some((branch) => Array.isArray(branch?.required) && branch.required.includes("question")));
     const names = Array.isArray(tools) ? tools.map((t) => t.name).sort().join(",") : "";
     const pass =
       !res.error &&
       res.status === 200 &&
       names === "ask_for_clarification,get_clarification" &&
       noWebhook &&
-      readRequired &&
-      ask?.inputSchema?.required?.includes("question");
+      readTokenDefined &&
+      requestIdRequired &&
+      askRequiresQuestion;
     record(
-      "MCP tools/list drops webhook_url and requires read_token",
+      "MCP tools/list drops webhook_url and exposes read_token",
       "POST /api/mcp tools/list",
       res,
       pass,
       pass
-        ? `tools=${names}; get_clarification required=${(get.inputSchema.required || []).join(",")}`
-        : `tools=${names || "(none)"}; webhook_url=${noWebhook ? "absent" : "present"}; read_token required=${readRequired} :: ${snippet(res.text)}`,
+        ? `tools=${names}; get_clarification required=${getRequired.join(",")}; read_token property set`
+        : `tools=${names || "(none)"}; webhook_url=${noWebhook ? "absent" : "present"}; read_token defined=${readTokenDefined}; request_id required=${requestIdRequired}; question required=${askRequiresQuestion} :: ${snippet(res.text)}`,
     );
   }
 
