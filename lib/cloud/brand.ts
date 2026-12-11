@@ -26,8 +26,14 @@ export const BRANDS: Record<BrandVariant, BrandConfig> = {
 export function resolveBrand({ host, pathname, searchBrand }: {
   host?: string | null; pathname?: string; searchBrand?: string | null;
 }): BrandVariant {
-  return host?.toLowerCase().includes("pleaseclarify") || pathname?.startsWith("/clarify") ||
+  return isClarifyHost(host) || pathname === "/clarify" || pathname?.startsWith("/clarify/") ||
     searchBrand === "clarify" || searchBrand === "please-clarify" ? "please-clarify" : "grill-them";
+}
+
+// pleaseclarify.* and its subdomains, with or without a port. A plain substring test would also match
+// hosts that merely contain the word, such as a preview URL built from a branch name.
+export function isClarifyHost(host?: string | null) {
+  return /(^|\.)pleaseclarify\.[a-z0-9.-]+(:\d+)?$/i.test(host ?? "");
 }
 
 export const EVENT_TYPES = ["page_view", "try_it_start", "try_it_complete", "signup", "first_grill_sent", "post_answer_signup"] as const;

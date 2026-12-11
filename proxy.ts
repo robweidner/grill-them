@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveBrand } from "@/lib/cloud/brand";
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   const headers = new Headers(request.headers);
   const brand = resolveBrand({ host: headers.get("host"), pathname, searchBrand: searchParams.get("brand") });

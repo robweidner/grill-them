@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { BRANDS, trackBrandEvent, type BrandVariant } from "@/lib/cloud/brand";
+import { BRANDS, isClarifyHost, trackBrandEvent, type BrandVariant } from "@/lib/cloud/brand";
 import SignInButton from "@/components/SignInButton";
 import TryItButton from "@/components/TryItButton";
 import AnsweredCounter from "@/components/AnsweredCounter";
@@ -108,7 +108,7 @@ function Logo() {
 }
 
 // Clips come from scripts/record-demos.mjs. Muted and inline so phones autoplay them; the poster covers the load.
-function Demo({ name, label }: { name: string; label: string }) {
+function Demo({ name, label, poster = name }: { name: string; label: string; poster?: string }) {
   return (
     <video
       autoPlay
@@ -117,7 +117,7 @@ function Demo({ name, label }: { name: string; label: string }) {
       playsInline
       controls
       preload="metadata"
-      poster={`/demos/${name}.jpg`}
+      poster={`/demos/${poster}.jpg`}
       aria-label={label}
       className="aspect-video w-full rounded-xl border border-white/10 bg-black"
     >
@@ -206,7 +206,9 @@ function ClarifyLanding() {
           <div className="flex flex-wrap items-center gap-4"><TryItButton variant="please-clarify" /><AnsweredCounter /></div>
         </div>
         <figure className="rounded-2xl border border-sky-200/20 bg-slate-800 p-5">
-          <Demo name="live-try-it" label="Watch someone answer a question in one tap" />
+          {/* clarify-try-it is live-try-it cut to start at the answer page (ffmpeg -ss 12.48), so the
+              Grill Them landing page it was recorded on never shows here. Re-cut it when live-try-it changes. */}
+          <Demo name="clarify-try-it" poster="live-try-it" label="Watch someone answer a question in one tap" />
           <figcaption className="mt-3 text-sm text-slate-300">See what answering a question feels like.</figcaption>
         </figure>
       </section>
@@ -219,7 +221,7 @@ function ClarifyLanding() {
           <Demo name={item.demo} label={item.tag + " walkthrough"} /></article>)}
       </section>
       <footer className="border-t border-slate-700 py-6 text-sm text-slate-400"><a href="/" onClick={event => {
-        if (location.hostname.includes("pleaseclarify")) event.currentTarget.href = "https://grillthem.app/";
+        if (isClarifyHost(location.hostname)) event.currentTarget.href = "https://grillthem.app/";
       }}>← Switch to Grill Them</a></footer>
     </div>
   </main>;

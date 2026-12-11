@@ -10,6 +10,9 @@ const labels: Record<BrandEvent, string> = {
   signup: "Sign-in clicks", first_grill_sent: "First question sent", post_answer_signup: "Post-answer signups",
 };
 const variants: BrandVariant[] = ["grill-them", "please-clarify"];
+// Events that something sends today. The others have no sender yet, so a zero there means "not measured",
+// not "nobody converted". Add an event here when you wire it up.
+const tracked: BrandEvent[] = ["page_view", "try_it_start", "signup"];
 
 export default function FunnelReadout() {
   const [rows, setRows] = useState<Row[]>([]);
@@ -33,7 +36,7 @@ export default function FunnelReadout() {
           if (!res.ok) throw Error();
           const result = await res.json();
           if (signal.aborted || token !== currentToken) return;
-          setRows(result.stats); setStatus("ready");
+          setRows(Array.isArray(result?.stats) ? result.stats : []); setStatus("ready");
         } catch {
           if (signal.aborted || token !== currentToken) return;
           setStatus("error");
@@ -58,6 +61,7 @@ export default function FunnelReadout() {
         {variants.map(v => {
           const count = Number(rows.find(row => row.brand_variant === v && row.event_type === event)?.event_count ?? 0);
           const views = Number(rows.find(row => row.brand_variant === v && row.event_type === "page_view")?.event_count ?? 0);
+          if (!count && !tracked.includes(event)) return <td key={v} className="px-2 text-right text-white/50">not tracked yet</td>;
           return <td key={v} className="px-2 text-right">{count.toLocaleString()} <small className="text-white/60">({views ? (100 * count / views).toFixed(1) + "%" : "n/a"})</small></td>;
         })}
       </tr>)}</tbody>
