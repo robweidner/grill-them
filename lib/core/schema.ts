@@ -69,8 +69,9 @@ export function normalizeAnswers(questions: QuestionSpec[], input: unknown): Rec
     const otherText = e.otherText === undefined || e.otherText === ""
       ? undefined
       : field(e.otherText, 4000);
-    const count = selected.length + Number(Boolean(otherText));
-    if ((!q.allowOther && otherText) || !count || (!q.multiSelect && count > 1)) {
+    // Other text is always accepted, alone or as a note beside a selection. It does not count
+    // toward the single-select limit, and allowOther only tells the client whether to offer it.
+    if ((!selected.length && !otherText) || (!q.multiSelect && selected.length > 1)) {
       throw Error("invalid_selection");
     }
     return [q.id, { selected, ...(otherText ? { otherText } : {}) }];
