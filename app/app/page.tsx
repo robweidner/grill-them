@@ -17,7 +17,7 @@ const pill = "shrink-0 rounded-full border border-white/15 px-3 py-2 text-xs tra
 function askerFor(user: User): string {
   const m = user.user_metadata ?? {};
   const n = (m.full_name || m.name || "").toString().trim();
-  return n || displayName(user.email, "Someone");
+  return displayName(n || user.email, "Someone");
 }
 
 const isExpired = (g: Grill) => g.status === "expired" || (g.status === "pending" && !!g.expires_at && new Date(g.expires_at) < new Date());
@@ -30,6 +30,19 @@ function shareMessage(g: Grill, link: string) {
 export default function AppPage() {
   const [sb] = useState(() => supabaseBrowser());
   const [user, setUser] = useState<User | null>(null);
+  useEffect(() => {
+    const { data } = sb.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (!session) window.location.replace("/");
+    });
+    return () => data.subscription.unsubscribe();
+  }, [sb]);
+
+  if (!user) return <main className="grid min-h-screen place-items-center text-white/50">Loading...</main>;
+  return <Dashboard key={user.id} user={user} sb={sb} />;
+}
+
+function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBrowser> }) {
   const [grills, setGrills] = useState<Grill[]>([]);
   const [links, setLinks] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -42,23 +55,22 @@ export default function AppPage() {
   // Last known status per grill. null until the first successful load, so old answers don't trigger the banner.
   const seen = useRef<Map<string, string> | null>(null);
 
-  const linksKey = user ? `grill-them:links:${user.id}` : null;
+  const linksKey = `grill-them:links:${user.id}`;
 
   useEffect(() => {
-    setCanShare(typeof navigator !== "undefined" && typeof navigator.share === "function");
-    sb.auth.getSession().then(({ data }) => {
-      if (!data.session) { window.location.replace("/"); return; }
-      const u = data.session.user;
-      try { setLinks(JSON.parse(localStorage.getItem(`grill-them:links:${u.id}`) || "{}")); } catch { setLinks({}); }
-      localStorage.removeItem("grill-links"); // old unscoped key: could hold another account's links
-      setUser(u);
-    });
-  }, [sb]);
+    setCanShare(typeof navigator.share === "function");
+    try {
+      localStorage.removeItem("grill-links");
+      const saved = JSON.parse(localStorage.getItem(linksKey) || "{}");
+      if (saved && typeof saved === "object") setLinks(saved);
+    } catch { /* Storage may be disabled. Links still work in this tab. */ }
+  }, [linksKey]);
 
   const load = useCallback(async () => {
     const { data, error } = await sb
       .from("grills")
       .select("id,recipient,question,status,expires_at,answer,answered_by,created_at,answered_at")
+      .eq("asker_user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(50);
     if (error || !data) { setLoadErr(error?.message || "Could not load your grills."); return; }
@@ -71,21 +83,20 @@ export default function AppPage() {
     }
     seen.current = new Map(rows.map((g) => [g.id, g.status]));
     setGrills(rows);
-  }, [sb]);
+  }, [sb, user.id]);
 
   useEffect(() => {
-    if (!user) return;
     load();
     const t = setInterval(load, 3000);
     return () => clearInterval(t);
-  }, [user, load]);
+  }, [load]);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !linksKey) return;
     setErr(""); setBusy(true);
     try {
       const { data } = await sb.auth.getSession();
+      if (!data.session || data.session.user.id !== user.id) throw new Error("Your session changed. Sign in again to send.");
       const options = f.options.split(",").map((o) => o.trim()).filter(Boolean);
       const body: Record<string, unknown> = { source: "app", asker: askerFor(user), question: f.question.trim() };
       if (f.recipient.trim()) body.recipient = f.recipient.trim();
@@ -93,7 +104,7 @@ export default function AppPage() {
       if (options.length) body.options = options;
       const r = await fetch("/api/grill", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` },
         body: JSON.stringify(body),
       });
       const j = await r.json().catch(() => ({}));
@@ -101,7 +112,8 @@ export default function AppPage() {
       if (!j.answer_page_url) throw new Error("The server did not return an answer link.");
       const next = { ...links, [j.request_id]: j.answer_page_url };
       setLinks(next);
-      localStorage.setItem(linksKey, JSON.stringify(next));
+      try { localStorage.setItem(linksKey, JSON.stringify(next)); }
+      catch { setErr("Question created. Copy the link before closing this tab."); }
       setF({ recipient: "", question: "", context: "", options: "" });
       load();
     } catch (x) { setErr(x instanceof Error ? x.message : "Something went wrong"); }
@@ -118,8 +130,6 @@ export default function AppPage() {
   async function share(g: Grill, link: string) {
     try { await navigator.share({ text: shareMessage(g, link) }); } catch { /* user cancelled */ }
   }
-
-  if (!user) return <main className="grid min-h-screen place-items-center text-white/50">Loading...</main>;
 
   return (
     <main className="relative min-h-screen">

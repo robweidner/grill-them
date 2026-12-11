@@ -31,6 +31,10 @@ function Message({ title, body, action }: { title: string; body?: string; action
 
 function Answer({ id }: { id: string }) {
   const t = useSearchParams().get("t") ?? "";
+  return <AnswerForm key={JSON.stringify([id, t])} id={id} t={t} />;
+}
+
+function AnswerForm({ id, t }: { id: string; t: string }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);

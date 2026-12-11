@@ -15,10 +15,16 @@ export default function TryItButton({ className = "", label = "Try it now (5 sec
         body: JSON.stringify({ source: "try_it", asker: "Rob's AI", question: "demo" }),
       });
       const j = await r.json().catch(() => ({}));
+      if (r.status === 429) {
+        setErr("The demo has reached its hourly limit. Please try again later.");
+        setBusy(false);
+        return;
+      }
       if (!r.ok || !j.answer_page_url) throw new Error(j.error || "unavailable");
       // Stay on the current origin (preview deploys, localhost) when the URL path is ours.
       const u = new URL(j.answer_page_url, window.location.origin);
-      window.location.assign(u.pathname.startsWith("/a/") ? `${u.pathname}${u.search}` : u.toString());
+      if (!/^\/a\/[a-zA-Z0-9-]+$/.test(u.pathname) || !u.searchParams.get("t")) throw new Error("Invalid answer link");
+      window.location.assign(`${u.pathname}${u.search}`);
     } catch {
       setErr("The demo is warming up. Try again in a moment.");
       setBusy(false);
