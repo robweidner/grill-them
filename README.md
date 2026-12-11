@@ -50,7 +50,7 @@ Anyone ──────▶ /api/status┘
 
 - **Frontend:** Next.js 16 + Tailwind 4 on Vercel. `next.config.ts` rewrites `/api/{grill,answer,status,mcp}` to the Edge Functions.
 - **Supabase Auth:** Google OAuth for askers. The redirect uses the page origin, and the canonical domain is `https://grillthem.app`.
-- **Postgres + locked RLS:** `public.grills` has RLS on and no anon policies. Signed-in askers can read only their own rows (selected columns). All writes go through the Edge Functions with the service role.
+- **Postgres + locked RLS:** `public.grills` has RLS on, and the anonymous role has no grant on it. A signed-in account reads selected columns of the rows where it is the asker or the recipient, through column grants and a policy. All writes go through the Edge Functions with the service role.
 - **4 Edge Functions:** `grill` (create), `answer` (submit), `status` (recipient, asker and public-count views), and `mcp` (Streamable HTTP MCP endpoint).
 - **Webhook routing:** clients cannot send an arbitrary `webhook_url`. A caller with a key reaches the webhook of its own contact when the `recipient` label matches that contact. A caller with no credential reaches no webhook, and the result has `webhook_source: "none"`. The `WEBHOOK_<SLUG>` function secrets are a legacy route that only an operator account reaches.
 
@@ -59,7 +59,7 @@ Anyone ──────▶ /api/status┘
 - **Answer tokens** are random, single-use, and stored hashed. They arrive only in the answer link (`?t=`) and are sent as `Authorization: Bearer` on `POST /api/answer`.
 - **Read tokens** are separate from answer tokens. A recipient's link cannot read the answer. Only the asker (read token or Supabase JWT) can.
 - **A create call cannot name a webhook address.** A destination is the saved webhook of a contact, or a legacy function secret that only an operator account reaches. A contact webhook must be a public https address, and the connection is pinned to the address that passed the check.
-- **Creation has hourly limits.** A caller with no credential gets 30 clarifications in one hour. The count is by address for a caller that comes through the web app. Callers that go straight to the functions address share one count. An account gets 120, and 20 of them can go out by email. A refused create returns 429 with the reason and the time to retry. Reading and answering have no limit. The service keeps a keyed hash of the address for one day and never the address. See `supabase/README.md` for the secrets.
+- **Creation has hourly limits.** A caller with no credential gets 30 clarifications in one hour. The count is by address for a caller that comes through the web app. Callers that go straight to the functions address share one count. An account gets 120. The service marks a create for mail when the create can send mail, and an account gets 20 of those. A marked create counts also when no mail goes out. Each number is approximate. A refused create returns 429 with the reason and the time to retry. Reading and answering have no limit. The service keeps a keyed hash of the address for one day and never the address. See `supabase/README.md` for the secrets and the deploy order.
 - **The answer page leaks nothing:** `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and brand-neutral OpenGraph metadata that never includes the question. All routes send `X-Content-Type-Options: nosniff`.
 - **The page footer tells recipients:** "This is one quick question. It never asks for passwords, codes, or payment."
 - **Dashboard links** are kept in `localStorage` per user (`grill-them:links:<user id>`), so a shared browser does not show one account's links to another.
@@ -107,4 +107,4 @@ npm install
 npm run dev
 ```
 
-Backend source and migrations are in `supabase/` (see `supabase/README.md`).
+Backend source and migrations are in `supabase/`. `supabase/README.md` holds the secrets, the deploy order and the owner checks.
