@@ -36,6 +36,22 @@ Deno.serve(async (req) => {
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); } catch { return json({ error: "invalid_json" }, 400); }
 
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return json({ error: "invalid_json" }, 400);
+  const source = body.source ?? "api";
+  if (!["api", "mcp", "app", "try_it"].includes(source as string))
+    return json({ error: "invalid_source" }, 400);
+  const demo = source === "try_it";
+  if (!demo && Object.hasOwn(body, "webhook_url"))
+    return json({ error: "webhook_url_disabled", detail: "Webhooks are routed exclusively via server-side WEBHOOK_<SLUG> secrets." }, 400);
+  if (demo) {
+    body = {
+      asker: "Rob's AI", recipient: "Sam",
+      context: "pick the right Christmas BBQ gift",
+      question: "Charcoal, gas, or pellet for your Christmas grill?",
+      options: ["Charcoal — smoky flavor", "Gas — fast weeknight cooking", "Pellet — set it and forget it"],
+    };
+  }
   const asker = str(body.asker, 200);
   const question = str(body.question, 2000);
   const recipient = body.recipient == null ? null : str(body.recipient, 200);
@@ -49,13 +65,9 @@ Deno.serve(async (req) => {
     options = body.options as string[];
   }
   let hook: URL | null = null;
-  let webhook_source: "secret" | "request" | "none" = "none";
+  let webhook_source: "secret" | "none" = "none";
   let perKey: string | undefined;
-  if (body.webhook_url != null) {
-    hook = typeof body.webhook_url === "string" ? safeWebhook(body.webhook_url) : null;
-    if (!hook) return json({ error: "invalid_webhook_url", detail: "must be a public https URL" }, 400);
-    webhook_source = "request";
-  } else if (recipient) {
+  if (!demo && recipient) {
     // Route by recipient label to a webhook URL stored as a secret: WEBHOOK_<SLUG>
     const slug = recipient.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
     const secretUrl = slug ? Deno.env.get(`WEBHOOK_${slug}`) : undefined;
@@ -70,8 +82,20 @@ Deno.serve(async (req) => {
 
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const token_hash = await sha256hex(token);
+  const read_token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const read_token_hash = await sha256hex(read_token);
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  if (demo) {
+    const since = new Date(Date.now() - 3600000).toISOString();
+    const cap = await fetch(`${sbUrl}/rest/v1/grills?source=eq.try_it&created_at=gt.${encodeURIComponent(since)}&select=id`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}`, Prefer: "count=exact", Range: "0-59" },
+    });
+    if (!cap.ok) return json({ error: "db_error" }, 500);
+    const total = Number(cap.headers.get("content-range")?.split("/")[1]);
+    if ((Number.isFinite(total) ? total : (await cap.json()).length) >= 60)
+      return json({ error: "try_it_rate_limited" }, 429);
+  }
   // Optional signed-in user: a valid Supabase user JWT links the grill to them.
   let asker_user_id: string | null = null;
   const bearer = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(\S+)$/i);
@@ -86,24 +110,24 @@ Deno.serve(async (req) => {
   const ins = await fetch(`${sbUrl}/rest/v1/grills`, {
     method: "POST",
     headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=representation" },
-    body: JSON.stringify({ asker, recipient, question, context, options, token_hash, asker_user_id }),
+    body: JSON.stringify({ asker, recipient, question, context, options, token_hash, read_token_hash, asker_user_id, source, ...(demo ? { expires_at: new Date(Date.now() + 7200000).toISOString() } : {}) }),
   });
   if (!ins.ok) return json({ error: "db_error" }, 500);
   const row = (await ins.json())[0];
 
   const answer_url = `${BASE}/api/answer`;
-  const status_url = `${BASE}/api/status?id=${row.id}`;
+  const status_url = `${BASE}/api/status?id=${row.id}&r=${read_token}`;
   const answer_page_url = `${BASE}/a/${row.id}?t=${token}`;
-  const out: Record<string, unknown> = { request_id: row.id, answer_token: token, answer_url, answer_page_url, status_url, expires_at: row.expires_at, webhook_source };
+  const out: Record<string, unknown> = { request_id: row.id, answer_token: token, read_token, answer_url, answer_page_url, status_url, expires_at: row.expires_at, webhook_source };
 
-  if (hook) {
+  if (hook && webhook_source === "secret") {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const wk = perKey || Deno.env.get("GRILL_WEBHOOK_KEY");
     if (wk) headers.Authorization = `Bearer ${wk}`;
     out.webhook_auth = wk ? "bearer" : "none";
     try {
       const r = await fetch(hook, {
-        method: "POST", headers, signal: AbortSignal.timeout(8000),
+        method: "POST", headers, redirect: "error", signal: AbortSignal.timeout(8000),
         body: JSON.stringify({ request_id: row.id, asker, question, context, options, answer_token: token, answer_url, answer_page_url }),
       });
       out.webhook_status = r.status;
