@@ -10,6 +10,7 @@
 
 export const SUPABASE_URL = "https://db.test.example";
 export const SITE_URL = "https://site.test.example";
+export const FORWARD_SECRET = "test-forward-secret";
 const SERVICE_KEY = "test-service-role-key";
 
 type Row = Record<string, unknown>;
@@ -21,10 +22,20 @@ export const outbound: { url: string; method: string; headers: Headers; body: st
 export const outside = { status: 200 };
 const sessions = new Map<string, string>();
 const handlers = new Map<string, Handler>();
+const background: Promise<unknown>[] = [];
 
 Deno.env.set("SUPABASE_URL", SUPABASE_URL);
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", SERVICE_KEY);
 Deno.env.set("BASE_URL", SITE_URL);
+Deno.env.set("CALLER_HASH_SECRET", "test-caller-hash-secret");
+Deno.env.set("FORWARD_SECRET", FORWARD_SECRET);
+
+// The functions hand work that outlives the reply to the runtime. Tests wait for it with settle().
+// deno-lint-ignore no-explicit-any
+(globalThis as any).EdgeRuntime = { waitUntil: (task: Promise<unknown>) => background.push(task) };
+export async function settle() {
+  await Promise.all(background.splice(0));
+}
 
 export function reset() {
   for (const name of ["grills", "api_keys", "grilling_buddies", "profiles", "user_notification_prefs"]) {
@@ -32,8 +43,15 @@ export function reset() {
   }
   outbound.length = 0;
   outside.status = 200;
+  background.length = 0;
   sessions.clear();
 }
+
+// The headers that a trusted forwarder adds: the web app's /api hop, or the mcp function.
+export const forwarded = (address: string) => ({
+  "x-grill-caller-address": address,
+  "x-grill-forward-secret": FORWARD_SECRET,
+});
 reset();
 
 const sha256hex = async (s: string) =>
@@ -77,10 +95,12 @@ export function addContact(ownerUserId: string, slug: string, fields: Row) {
 
 function matches(row: Row, filters: URLSearchParams) {
   for (const [column, expression] of filters) {
-    if (column === "select") continue;
+    if (["select", "order", "limit"].includes(column)) continue;
     const value = row[column];
     if (expression === "is.null") {
       if (value != null) return false;
+    } else if (expression === "is.true") {
+      if (value !== true) return false;
     } else if (expression === "not.is.null") {
       if (value == null) return false;
     } else if (expression.startsWith("eq.")) {
@@ -121,7 +141,12 @@ function rest(table: string, url: URL, init: { method: string; headers: Headers;
   }
   const headers = { "content-range": `0-${Math.max(found.length - 1, 0)}/${found.length}` };
   if (init.method === "HEAD") return new Response(null, { headers });
-  return Response.json(found, { headers });
+  const [column, direction] = (url.searchParams.get("order") ?? "").split(".");
+  if (column) {
+    found.sort((a, b) => String(a[column]).localeCompare(String(b[column])) * (direction === "desc" ? -1 : 1));
+  }
+  const limit = Number(url.searchParams.get("limit") ?? found.length);
+  return Response.json(found.slice(0, limit), { headers });
 }
 
 const realFetch = globalThis.fetch;
@@ -170,6 +195,10 @@ export async function load(name: string): Promise<Handler> {
   handlers.set(name, handler);
   return handler;
 }
+
+// Loads a file of the shared code, the same way as a function: at run time, after the test secrets are set.
+// deno-lint-ignore no-explicit-any
+export const shared = (name: string): Promise<any> => import(`../_shared/${name}.ts`);
 
 // Sends a request to a function. `target` is the function name with an optional query string.
 export async function call(target: string, init: RequestInit | Request = {}) {

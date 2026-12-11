@@ -1,5 +1,6 @@
 // Grill Them MCP server: Streamable HTTP, stateless, JSON-RPC over POST.
 // Optional shared-key auth. Tools: ask_for_clarification, get_clarification.
+import { forwardHeaders } from "../_shared/backend.ts";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -115,7 +116,12 @@ async function upstreamJson(r: Response) {
   }
 }
 
-async function callTool(name: string, a: Record<string, unknown>, authorization?: string) {
+async function callTool(
+  name: string,
+  a: Record<string, unknown>,
+  authorization?: string,
+  forward: Record<string, string> = {},
+) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (authorization) headers.Authorization = authorization;
   if (name === "ask_for_clarification") {
@@ -135,7 +141,12 @@ async function callTool(name: string, a: Record<string, unknown>, authorization?
         "recipient_email",
       ]
     ) if (a[k] != null) body[k] = a[k];
-    const r = await fetch(`${FN}/grill`, { method: "POST", headers, body: JSON.stringify(body) });
+    // The grill function sees this function as the caller. Pass on the real caller address for the create limit.
+    const r = await fetch(`${FN}/grill`, {
+      method: "POST",
+      headers: { ...headers, ...forward },
+      body: JSON.stringify(body),
+    });
     const j = await upstreamJson(r);
     if (!j || typeof j !== "object") {
       return text({ error: "invalid_upstream_response", status: r.status }, true);
@@ -214,7 +225,12 @@ async function handle(m: any, req: Request) {
           (credential.startsWith("gt_live_") || credential.split(".").length === 3)
         ? "Bearer " + credential
         : undefined;
-      const res = await callTool(params?.name, params?.arguments ?? {}, userAuthorization);
+      const res = await callTool(
+        params?.name,
+        params?.arguments ?? {},
+        userAuthorization,
+        await forwardHeaders(req),
+      );
       return res ? ok(id, res) : err(id, -32602, `Unknown tool: ${params?.name}`);
     }
     default:

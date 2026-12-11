@@ -25,6 +25,12 @@
  * A service without that rule calls the operator webhook for the label, so run
  * this script only against a service that has the rule. EVAL_WEBHOOK_LABEL
  * sets the label. Use one that matches a WEBHOOK_<SLUG> function secret.
+ *
+ * One run creates 6 clarifications with no credential from one address. The
+ * service allows such a caller 30 in one hour by default, so a sixth run in one
+ * hour gets 429. EVAL_CREATE_LIMIT=1 adds a last check that creates until the
+ * service refuses. After that check the address must wait up to one hour.
+ * Use it on a test service only.
  */
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
@@ -39,6 +45,9 @@ const PUBLISHABLE =
   process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_XiP92jE4D0hj5qMeZ9zB7Q_x3DFiFDA";
 const TIMEOUT_MS = Number(process.env.EVAL_TIMEOUT_MS || 25000);
 const WEBHOOK_LABEL = process.env.EVAL_WEBHOOK_LABEL || "grok";
+const CREATE_LIMIT_CHECK = process.env.EVAL_CREATE_LIMIT === "1";
+// The two columns that hold the create limits. No reply may carry them.
+const LIMIT_COLUMNS = ["caller_hash", "emailed"];
 
 const MARKER = `eval-${Date.now().toString(36)}`;
 const DEMO_QUESTION = "Charcoal, gas, or pellet for your Christmas grill?";
@@ -628,6 +637,19 @@ async function main() {
       pass,
       pass ? `201 webhook_source=none for label ${WEBHOOK_LABEL}` : snippet(res.text),
     );
+
+    const status = res.json?.request_id
+      ? await hit("GET", statusUrl(res.json.request_id, { r: res.json.read_token }))
+      : { status: 0, ms: 0, error: true, text: "skipped: create failed" };
+    const leaked = LIMIT_COLUMNS.filter((name) => (res.text || "").includes(name) || (status.text || "").includes(name));
+    const hidden = !res.error && res.status === 201 && !status.error && status.status === 200 && !leaked.length;
+    record(
+      "create and status replies carry no create-limit column",
+      "POST /api/grill, GET /api/status?id=&r=",
+      status,
+      hidden,
+      hidden ? `neither reply has ${LIMIT_COLUMNS.join(" or ")}` : leaked.length ? `found ${leaked.join(", ")}` : snippet(status.text || res.text),
+    );
   }
 
   {
@@ -992,6 +1014,24 @@ async function main() {
     );
   }
 
+  {
+    const res = await hit("GET", `${SB_URL}/rest/v1/grills?select=${LIMIT_COLUMNS.join(",")}`, {
+      headers: {
+        apikey: PUBLISHABLE,
+        authorization: `Bearer ${PUBLISHABLE}`,
+        accept: "application/json",
+      },
+    });
+    const pass = !res.error && (res.status === 401 || res.status === 403) && !Array.isArray(res.json);
+    record(
+      "anon REST cannot read the create-limit columns",
+      `GET /rest/v1/grills?select=${LIMIT_COLUMNS.join(",")} (publishable key)`,
+      res,
+      pass,
+      pass ? `${res.status} ${snippet(res.json?.message || res.json?.code || jsonError(res) || "blocked", 80)}` : snippet(res.text),
+    );
+  }
+
   let multiGrill = null;
   {
     const questions = multiQuestions();
@@ -1311,6 +1351,61 @@ async function main() {
           ? `401 ${snippet(res.json?.message || res.json?.code || jsonError(res) || "blocked", 80)}`
           : "200 empty array"
         : snippet(res.text),
+    );
+  }
+
+  if (CREATE_LIMIT_CHECK) {
+    // Last, because the address cannot create again for up to one hour after it.
+    let first = null;
+    let refused = null;
+    let made = 0;
+    for (let i = 0; i < 200 && !refused; i++) {
+      const res = await hit("POST", `${BASE}/api/grill`, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          asker: "[EVAL]",
+          question: `[EVAL] create limit ${i + 1} marker=${MARKER}`,
+          context: "[EVAL] live eval. Safe to ignore.",
+        }),
+      });
+      if (res.status === 201) {
+        made++;
+        first ??= res.json;
+      } else {
+        refused = res;
+      }
+    }
+    const seconds = refused?.json?.retry_after_seconds;
+    const shape =
+      refused?.status === 429 &&
+      refused.json?.error === "rate_limited" &&
+      typeof refused.json?.detail === "string" &&
+      refused.json.detail.length > 0 &&
+      Number.isInteger(seconds) &&
+      seconds >= 1 &&
+      seconds <= 3600 &&
+      header(refused, "retry-after") === String(seconds);
+    record(
+      "a caller with no credential is refused at the create limit",
+      "POST /api/grill (until refused)",
+      refused || { status: 0, ms: 0, error: true, text: "" },
+      Boolean(shape),
+      shape
+        ? `429 after ${made} more creates; retry_after_seconds=${seconds}; ${snippet(refused.json.detail, 120)}`
+        : refused
+          ? snippet(refused.text)
+          : `no refusal after ${made} creates`,
+    );
+    const poll = first
+      ? await hit("GET", statusUrl(first.request_id, { r: first.read_token }))
+      : { status: 0, ms: 0, error: true, text: "skipped: no create succeeded before the refusal" };
+    const reads = Boolean(shape) && !poll.error && poll.status === 200 && poll.json?.status === "pending";
+    record(
+      "a caller over the create limit can still poll",
+      "GET /api/status?id=&r= (over the limit)",
+      poll,
+      reads,
+      reads ? "200 pending" : snippet(poll.text),
     );
   }
 

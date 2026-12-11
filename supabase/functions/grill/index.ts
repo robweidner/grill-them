@@ -5,7 +5,18 @@ import {
   slugifyBuddy,
 } from "../_shared/schema.ts";
 import { suggestOptionsWithAI } from "../_shared/ai.ts";
-import { background, identify, notify, rows, UUID } from "../_shared/backend.ts";
+import {
+  addressBucket,
+  background,
+  callerAddress,
+  callerHash,
+  hourlyLimit,
+  identify,
+  notify,
+  rows,
+  secondsUntilCreateAllowed,
+  UUID,
+} from "../_shared/backend.ts";
 import { postBuddyWebhook } from "../_shared/webhook.ts";
 // POST /api/grill : create a clarifying question, return a single-use answer token.
 const CORS = {
@@ -27,6 +38,16 @@ const sha256hex = async (s: string) =>
     .map((x) => x.toString(16).padStart(2, "0")).join("");
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : null);
+
+// A refused create says why and when to retry.
+const tooMany = (reason: string, seconds: number, advice = "") => {
+  const minutes = Math.ceil(seconds / 60);
+  const detail = `${reason} Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}${advice}.`;
+  return new Response(JSON.stringify({ error: "rate_limited", detail, retry_after_seconds: seconds }), {
+    status: 429,
+    headers: { ...CORS, "Content-Type": "application/json", "Retry-After": String(seconds) },
+  });
+};
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -89,6 +110,12 @@ Deno.serve(async (req) => {
       detail: "asker and question required; limits: asker 200, question 2000, context 4000",
     }, 400);
   }
+  if (!Deno.env.get("CALLER_HASH_SECRET")) {
+    return json({
+      error: "server_misconfigured",
+      detail: "The CALLER_HASH_SECRET function secret is not set. The operator must set it.",
+    }, 500);
+  }
   const identity = demo ? { id: null, apiKey: false } : await identify(req);
   const asker_user_id = identity.id ?? null;
   // recipient_email sends mail and writes to another account's inbox, so it needs an accountable caller.
@@ -132,6 +159,44 @@ Deno.serve(async (req) => {
   const email = buddy?.email || (body.recipient_email as string | undefined)?.toLowerCase();
   const recipient_user_id = buddy?.linked_user_id ||
     (email ? (await rows("profiles", { email: "eq." + email, select: "id" }))[0]?.id : null) || null;
+  // Create limits, for each hour. A caller with no credential is counted by address, an account by its id.
+  // Creates that send mail have a lower number. The count runs before any paid model call, mail or webhook.
+  const emailed = Boolean((email || recipient_user_id) && Deno.env.get("RESEND_API_KEY"));
+  let caller_hash: string | null = null;
+  if (asker_user_id) {
+    const account = { asker_user_id: "eq." + asker_user_id };
+    const limit = hourlyLimit("CREATE_LIMIT_ACCOUNT", 120);
+    const wait = await secondsUntilCreateAllowed(account, limit);
+    if (wait) {
+      return tooMany(`This account reached the limit of ${limit} clarifications in one hour.`, wait);
+    }
+    const mailLimit = hourlyLimit("CREATE_LIMIT_EMAIL", 20);
+    const mailWait = emailed
+      ? await secondsUntilCreateAllowed({ ...account, emailed: "is.true" }, mailLimit)
+      : null;
+    if (mailWait) {
+      return tooMany(
+        `This account reached the limit of ${mailLimit} clarifications sent by email in one hour.`,
+        mailWait,
+        ", or share the link yourself",
+      );
+    }
+  } else {
+    const address = await callerAddress(req);
+    caller_hash = await callerHash(address);
+    const limit = hourlyLimit("CREATE_LIMIT_ANONYMOUS", 30);
+    const wait = await secondsUntilCreateAllowed({ caller_hash: "eq." + caller_hash }, limit);
+    if (wait) {
+      // Callers with no known address share one count, so the reason must not blame one address.
+      return tooMany(
+        addressBucket(address) === "unknown"
+          ? `Callers with no API key reached their shared limit of ${limit} clarifications in one hour.`
+          : `This address reached the limit of ${limit} clarifications in one hour with no API key.`,
+        wait,
+        ", or use an API key",
+      );
+    }
+  }
   let hook: URL | null = null;
   let webhook_source: "none" | "buddy" | "secret" = "none";
   let perKey: string | undefined;
@@ -207,6 +272,9 @@ Deno.serve(async (req) => {
       parent_grill_id: body.parent_grill_id ?? null,
       buddy_id: buddy?.id ?? null,
       recipient_user_id,
+      // Both values are for the create limits only. No reply, webhook or event carries them.
+      ...(caller_hash ? { caller_hash } : {}),
+      ...(emailed ? { emailed } : {}),
       ...(demo ? { expires_at: new Date(Date.now() + 7200000).toISOString() } : {}),
     }),
   });
