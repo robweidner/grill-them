@@ -43,11 +43,18 @@ function readLinks(raw: unknown): Record<string, string> {
   if (raw && typeof raw === "object") for (const [id, v] of Object.entries(raw)) { const url = safeAnswerUrl(v); if (url) out[id] = url; }
   return out;
 }
+function webhookMeta(source: unknown, status: unknown): Pick<ShareMeta, "webhookSource" | "webhookStatus"> {
+  return {
+    webhookSource: source === "secret" || source === "none" ? source : undefined,
+    webhookStatus: typeof status === "number" || status === "failed" ? status : undefined,
+  };
+}
+
 function readMeta(raw: unknown): Record<string, ShareMeta> {
   const out: Record<string, ShareMeta> = {};
   if (raw && typeof raw === "object")
-    for (const [id, v] of Object.entries(raw as Record<string, { tone?: unknown; context?: unknown }>))
-      if (v && isTone(v.tone)) out[id] = { tone: v.tone, ...(typeof v.context === "string" && v.context ? { context: v.context } : {}) };
+    for (const [id, v] of Object.entries(raw as Record<string, { tone?: unknown; context?: unknown; webhookSource?: unknown; webhookStatus?: unknown }>))
+      if (v && isTone(v.tone)) out[id] = { tone: v.tone, ...webhookMeta(v.webhookSource, v.webhookStatus), ...(typeof v.context === "string" && v.context ? { context: v.context } : {}) };
   return out;
 }
 
@@ -302,7 +309,7 @@ function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBro
 
       const why = contextPhrase(f.context);
       const nextLinks = { ...links, [id]: url };
-      const nextMeta = { ...meta, [id]: { tone: f.tone, ...(why ? { context: why } : {}) } };
+      const nextMeta = { ...meta, [id]: { tone: f.tone, ...webhookMeta(j.webhook_source, j.webhook_status), ...(why ? { context: why } : {}) } };
       setLinks(nextLinks); setMeta(nextMeta);
       const stored = save(linksKey, nextLinks);
       save(metaKey, nextMeta);
@@ -479,10 +486,23 @@ function Dashboard({ user, sb }: { user: User; sb: ReturnType<typeof supabaseBro
         <form onSubmit={send} className="glow-card space-y-4 rounded-3xl border border-white/10 bg-[#141110]/90 p-5 sm:p-6">
           <h1 className="text-xl font-semibold">Build your grill</h1>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className={label}>Who are you asking?</span>
-              <input className={input} placeholder="Sam, or a bot slug like grok" value={f.recipient} onChange={(e) => setF({ ...f, recipient: e.target.value })} maxLength={200} />
-            </label>
+            <div>
+              <label className="block">
+                <span className={label}>Who are you asking?</span>
+                <input className={input} placeholder="Sam, or a bot slug like grok" value={f.recipient} onChange={(e) => setF({ ...f, recipient: e.target.value })} maxLength={200} />
+              </label>
+              <div className="mt-2 flex flex-wrap items-center gap-2 px-1 text-xs">
+                <span className="text-white/50">Grilling Buddies</span>
+                <button
+                  type="button"
+                  aria-pressed={f.recipient === "My Wife"}
+                  onClick={() => setF((current) => ({ ...current, recipient: "My Wife" }))}
+                  className="rounded-full border border-white/15 px-3 py-1.5 text-white/75 transition hover:border-amber-300/50 aria-pressed:border-amber-300/60 aria-pressed:bg-amber-300/15 aria-pressed:text-amber-100"
+                >
+                  🤖 My Wife · Grok Bot
+                </button>
+              </div>
+            </div>
             <label className="block">
               <span className={label}>Why you&apos;re asking <span className="normal-case tracking-normal text-white/35">(optional)</span></span>
               <span className="flex items-center rounded-xl border border-white/10 bg-white/[0.04] transition focus-within:border-ember/60 focus-within:bg-white/[0.07]">

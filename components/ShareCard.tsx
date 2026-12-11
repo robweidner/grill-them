@@ -7,7 +7,7 @@ import MessageBubble from "@/components/MessageBubble";
 import ToneToggle from "@/components/ToneToggle";
 import { CheckIcon, CloseIcon, CopyIcon, LinkIcon, OpenIcon, ShareIcon } from "@/components/icons";
 
-export type ShareMeta = { context?: string; tone: Tone };
+export type ShareMeta = { context?: string; tone: Tone; webhookSource?: "secret" | "none"; webhookStatus?: number | "failed" };
 
 // Amber and pulsing while we wait, green the moment the answer lands.
 export function StatusPill({ grill, long = false }: { grill: Grill; long?: boolean }) {
@@ -46,6 +46,7 @@ export default function ShareCard({ grill, link, meta, canShare, copied, unsaved
   }, []);
 
   const parts = { recipient: grill.recipient, context: meta.context, question: grill.question, tone: meta.tone };
+  const delivered = typeof meta.webhookStatus === "number" && meta.webhookStatus >= 200 && meta.webhookStatus < 300;
   const who = grill.recipient || "them";
 
   return (
@@ -84,6 +85,13 @@ export default function ShareCard({ grill, link, meta, canShare, copied, unsaved
         </p>
       ) : (
         <>
+          {meta.webhookSource === "secret" && (
+            <p role="status" className={`mt-3 inline-flex rounded-full border px-3 py-1 text-xs font-medium ${
+              delivered ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : "border-amber-300/40 bg-amber-300/10 text-amber-200"
+            }`}>
+              {delivered ? `⚡ Sent to ${grill.recipient || "bot"}'s Grok Bot` : "Webhook delivery failed — share link below"}
+            </p>
+          )}
           <p className="mt-1.5 text-sm text-white/60">Paste this anywhere you already talk to {who}. One tap to answer, no sign-in.</p>
           <MessageBubble className="mt-4" lead={shareLead(parts)} link={link} />
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
