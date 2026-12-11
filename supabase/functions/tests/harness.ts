@@ -1,0 +1,215 @@
+// Test harness for the Edge Functions. It runs the real handlers with no database and no network.
+//
+// - An in-memory stand-in answers the Supabase REST and Auth calls that the functions make.
+// - Every other request that goes through fetch is recorded in `outbound` and gets a 200.
+//   A webhook sent from a function secret is such a request, so `outbound` is the capture endpoint.
+// - A contact webhook does not use fetch. It resolves the host and opens its own connection.
+//   Run the tests with no network permission, and that path reports `webhook_status: "failed"`.
+//
+// Run: deno test --no-prompt --allow-env --allow-read supabase/functions/tests/
+
+export const SUPABASE_URL = "https://db.test.example";
+export const SITE_URL = "https://site.test.example";
+const SERVICE_KEY = "test-service-role-key";
+
+type Row = Record<string, unknown>;
+type Handler = (req: Request) => Response | Promise<Response>;
+
+export const tables: Record<string, Row[]> = {};
+export const outbound: { url: string; method: string; headers: Headers; body: string }[] = [];
+const sessions = new Map<string, string>();
+const handlers = new Map<string, Handler>();
+
+Deno.env.set("SUPABASE_URL", SUPABASE_URL);
+Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", SERVICE_KEY);
+Deno.env.set("BASE_URL", SITE_URL);
+
+export function reset() {
+  for (const name of ["grills", "api_keys", "grilling_buddies", "profiles", "user_notification_prefs"]) {
+    tables[name] = [];
+  }
+  outbound.length = 0;
+  sessions.clear();
+}
+reset();
+
+const sha256hex = async (s: string) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
+    .map((x) => x.toString(16).padStart(2, "0")).join("");
+
+// Adds an API key for the account and returns the key text.
+export async function addKey(userId: string) {
+  const token = "gt_live_test_" + crypto.randomUUID().replaceAll("-", "");
+  tables.api_keys.push({
+    id: crypto.randomUUID(),
+    user_id: userId,
+    key_hash: await sha256hex(token),
+    revoked_at: null,
+  });
+  return token;
+}
+
+// Adds a signed-in session for the account and returns its token. The token has the three parts of a JWT.
+export function addSession(userId: string) {
+  const token = `test.${crypto.randomUUID()}.session`;
+  sessions.set(token, userId);
+  return token;
+}
+
+export function addContact(ownerUserId: string, slug: string, fields: Row) {
+  const row = {
+    id: crypto.randomUUID(),
+    owner_user_id: ownerUserId,
+    slug,
+    linked_user_id: null,
+    email: null,
+    channel_type: "link",
+    webhook_url: null,
+    webhook_secret: null,
+    ...fields,
+  };
+  tables.grilling_buddies.push(row);
+  return row;
+}
+
+function matches(row: Row, filters: URLSearchParams) {
+  for (const [column, expression] of filters) {
+    if (column === "select") continue;
+    const value = row[column];
+    if (expression === "is.null") {
+      if (value != null) return false;
+    } else if (expression === "not.is.null") {
+      if (value == null) return false;
+    } else if (expression.startsWith("eq.")) {
+      if (String(value) !== expression.slice(3)) return false;
+    } else if (expression.startsWith("gt.")) {
+      if (!(String(value) > expression.slice(3))) return false;
+    } else {
+      throw Error(`The test database does not support the filter ${column}=${expression}`);
+    }
+  }
+  return true;
+}
+
+function rest(table: string, url: URL, init: { method: string; headers: Headers; body: string }) {
+  const list = tables[table];
+  if (!list) return Response.json({ message: "unknown table " + table }, { status: 404 });
+  if (init.headers.get("authorization") !== "Bearer " + SERVICE_KEY) {
+    return Response.json({ message: "not the service role" }, { status: 401 });
+  }
+  if (init.method === "POST") {
+    const now = Date.now();
+    const row: Row = {
+      id: crypto.randomUUID(),
+      status: "pending",
+      created_at: new Date(now).toISOString(),
+      expires_at: new Date(now + 24 * 3600000).toISOString(),
+      ...JSON.parse(init.body),
+    };
+    list.push(row);
+    return Response.json([row], { status: 201 });
+  }
+  const found = list.filter((row) => matches(row, url.searchParams));
+  if (init.method === "PATCH") {
+    for (const row of found) Object.assign(row, JSON.parse(init.body));
+    return (init.headers.get("prefer") ?? "").includes("return=representation")
+      ? Response.json(found)
+      : new Response(null, { status: 204 });
+  }
+  const headers = { "content-range": `0-${Math.max(found.length - 1, 0)}/${found.length}` };
+  if (init.method === "HEAD") return new Response(null, { headers });
+  return Response.json(found, { headers });
+}
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const req = new Request(input, init);
+  const url = new URL(req.url);
+  if (url.origin !== SUPABASE_URL) {
+    outbound.push({ url: req.url, method: req.method, headers: req.headers, body: await req.text() });
+    return new Response("captured", { status: 200 });
+  }
+  if (url.pathname.startsWith("/functions/v1/")) {
+    return call(url.pathname.slice("/functions/v1/".length) + url.search, req);
+  }
+  if (url.pathname === "/auth/v1/user") {
+    const user = sessions.get((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
+    return user ? Response.json({ id: user }) : Response.json({ message: "invalid token" }, { status: 401 });
+  }
+  if (url.pathname.startsWith("/rest/v1/")) {
+    return rest(url.pathname.slice("/rest/v1/".length), url, {
+      method: req.method,
+      headers: req.headers,
+      body: await req.text(),
+    });
+  }
+  return realFetch(req);
+};
+
+// Loads a function once and returns its request handler.
+export async function load(name: string): Promise<Handler> {
+  const loaded = handlers.get(name);
+  if (loaded) return loaded;
+  const serve = Deno.serve;
+  let handler: Handler | undefined;
+  // deno-lint-ignore no-explicit-any
+  (Deno as any).serve = (h: Handler) => {
+    handler = h;
+    return {};
+  };
+  try {
+    await import(`../${name}/index.ts`);
+  } finally {
+    // deno-lint-ignore no-explicit-any
+    (Deno as any).serve = serve;
+  }
+  if (!handler) throw Error(`The ${name} function did not call Deno.serve`);
+  handlers.set(name, handler);
+  return handler;
+}
+
+// Sends a request to a function. `target` is the function name with an optional query string.
+export async function call(target: string, init: RequestInit | Request = {}) {
+  const [name] = target.split("?");
+  const handler = await load(name);
+  const url = `${SUPABASE_URL}/functions/v1/${target}`;
+  return await handler(init instanceof Request ? new Request(url, init) : new Request(url, init));
+}
+
+export async function create(body: Row, headers: Record<string, string> = {}) {
+  const res = await call("grill", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, headers: res.headers, json: await res.json() as Row };
+}
+
+// Calls an MCP tool and returns the parsed text result.
+export async function tool(name: string, args: Row, headers: Record<string, string> = {}) {
+  const res = await call("mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const result = (await res.json()).result;
+  return { isError: result.isError as boolean, data: JSON.parse(result.content[0].text) as Row };
+}
+
+export async function rpc(method: string, params: Row = {}) {
+  const res = await call("mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  return (await res.json()).result;
+}
+
+export function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw Error(message);
+}
+export function assertEquals(actual: unknown, expected: unknown, message: string) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw Error(`${message}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+}

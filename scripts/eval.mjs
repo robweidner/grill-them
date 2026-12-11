@@ -20,6 +20,11 @@
  * the Clarification Hub shell, and the please-clarify page_view event.
  * Zero dependencies. Talks only to the deployed site and the public
  * Supabase REST API. It does not edit schema or application code.
+ *
+ * The two label-routing checks ask with a recipient label and no credential.
+ * A service without that rule calls the operator webhook for the label, so run
+ * this script only against a service that has the rule. EVAL_WEBHOOK_LABEL
+ * sets the label. Use one that matches a WEBHOOK_<SLUG> function secret.
  */
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
@@ -33,6 +38,7 @@ const SB_URL = (process.env.SUPABASE_URL || "https://zllvbbqyylomeqqpyllu.supaba
 const PUBLISHABLE =
   process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_XiP92jE4D0hj5qMeZ9zB7Q_x3DFiFDA";
 const TIMEOUT_MS = Number(process.env.EVAL_TIMEOUT_MS || 25000);
+const WEBHOOK_LABEL = process.env.EVAL_WEBHOOK_LABEL || "grok";
 
 const MARKER = `eval-${Date.now().toString(36)}`;
 const DEMO_QUESTION = "Charcoal, gas, or pellet for your Christmas grill?";
@@ -596,6 +602,57 @@ async function main() {
       res,
       pass,
       pass ? "401 unauthorized" : snippet(res.text),
+    );
+  }
+
+  {
+    const res = await hit("POST", `${BASE}/api/grill`, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        asker: "[EVAL]",
+        question: `[EVAL] Does a label alone reach a webhook? marker=${MARKER}`,
+        context: "[EVAL] live eval. Safe to ignore.",
+        recipient: WEBHOOK_LABEL,
+      }),
+    });
+    const pass =
+      !res.error &&
+      res.status === 201 &&
+      res.json?.webhook_source === "none" &&
+      res.json?.webhook_status === undefined &&
+      res.json?.webhook_auth === undefined;
+    record(
+      "recipient label with no credential reaches no webhook",
+      "POST /api/grill recipient=<label> (no auth)",
+      res,
+      pass,
+      pass ? `201 webhook_source=none for label ${WEBHOOK_LABEL}` : snippet(res.text),
+    );
+  }
+
+  {
+    const res = await rpc("tools/call", {
+      name: "ask_for_clarification",
+      arguments: {
+        asker: "[EVAL]",
+        question: `[EVAL] Does a label alone reach a webhook over MCP? marker=${MARKER}`,
+        context: "[EVAL] live eval. Safe to ignore.",
+        recipient: WEBHOOK_LABEL,
+      },
+    });
+    const { data, raw } = toolPayload(res);
+    const pass =
+      !res.error &&
+      res.status === 200 &&
+      res.json?.result?.isError !== true &&
+      data?.webhook_source === "none" &&
+      data?.webhook_status === undefined;
+    record(
+      "MCP recipient label with no credential reaches no webhook",
+      "POST /api/mcp tools/call ask_for_clarification recipient=<label>",
+      res,
+      pass,
+      pass ? `webhook_source=none for label ${WEBHOOK_LABEL}` : snippet(raw || res.text),
     );
   }
 

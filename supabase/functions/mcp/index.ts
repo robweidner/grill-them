@@ -66,7 +66,7 @@ const TOOLS = [
         recipient: {
           type: "string",
           description:
-            "Who should answer, as a label (name, email, or handle). Named recipients route via configured bot webhooks.",
+            "Who should answer, as a label (a name or a handle). With an API key, a label that matches one of your contacts sends the question to that contact. With no key, the label only appears on the answer page, and you share the link yourself.",
         },
         asker: {
           type: "string",
@@ -141,14 +141,17 @@ async function callTool(name: string, a: Record<string, unknown>, authorization?
       return text({ error: "invalid_upstream_response", status: r.status }, true);
     }
     if (!r.ok) return text(j, true);
+    const webhook_source = j.webhook_source ?? "none";
     return text({
       request_id: j.request_id,
       read_token: j.read_token,
       answer_page_url: j.answer_page_url,
       status: "pending",
-      next:
-        "Share answer_page_url with the person (or wait for their bot webhook), then call get_clarification with BOTH request_id and read_token.",
-      webhook_source: j.webhook_source ?? "none",
+      next: (webhook_source === "none"
+        ? "No webhook was called. Share answer_page_url with the person, unless you sent this to a contact or an email address."
+        : "The question went to the recipient's webhook. You can also share answer_page_url with the person.") +
+        " Then call get_clarification with BOTH request_id and read_token.",
+      webhook_source,
       ...(j.webhook_status !== undefined ? { webhook_status: j.webhook_status } : {}),
     });
   }

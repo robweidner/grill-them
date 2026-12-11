@@ -140,9 +140,10 @@ Deno.serve(async (req) => {
     perKey = buddy.webhook_secret;
     webhook_source = "buddy";
   } else if (
-    // Legacy secrets: anonymous callers behave as before; a signed-in caller must be an operator account.
-    !demo && (buddy || recipient) &&
-    (!asker_user_id || ownsLegacyWebhooks(asker_user_id, Deno.env.get("LEGACY_WEBHOOK_USER_IDS")))
+    // WEBHOOK_<SLUG> secrets belong to the operator. Only an operator account reaches them.
+    // A caller with no credential never does, so a recipient label alone delivers nothing.
+    asker_user_id && (buddy || recipient) &&
+    ownsLegacyWebhooks(asker_user_id, Deno.env.get("LEGACY_WEBHOOK_USER_IDS"))
   ) {
     const slug = (buddy?.slug || slugifyBuddy(recipient!)).toUpperCase().replace(/-/g, "_");
     const url = slug && Deno.env.get("WEBHOOK_" + slug);
