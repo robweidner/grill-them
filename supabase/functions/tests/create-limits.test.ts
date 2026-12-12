@@ -6,6 +6,7 @@ import {
   assertEquals,
   call,
   create,
+  FORWARD_SECRET,
   forwarded,
   outbound,
   reservations,
@@ -227,6 +228,35 @@ Deno.test("while the forwarding secret changes, the function accepts the old val
   assertEquals(buckets()[3], await addressBucketOf(null), "the old value is ignored after the change");
 });
 
+Deno.test("with FORWARD_SECRET missing or empty, the old value alone vouches for no address", async () => {
+  const signedWithOld = () => ({
+    "x-grill-caller-address": HOME,
+    "x-grill-forward-signature": sign(HOME, "the-old-secret"),
+  });
+  const states: [string, string | null][] = [["missing", null], ["empty", ""]];
+  for (const [label, current] of states) {
+    setup({ CREATE_LIMIT_ANONYMOUS: "5", FORWARD_SECRET_PREVIOUS: "the-old-secret" });
+    if (current === null) Deno.env.delete("FORWARD_SECRET");
+    else Deno.env.set("FORWARD_SECRET", current);
+    try {
+      await createTimes(1, ask, signedWithOld());
+      const viaTool = await tool("ask_for_clarification", { question: ask.question }, signedWithOld());
+      assertEquals(viaTool.isError, false, `the MCP create is allowed with FORWARD_SECRET ${label}`);
+      assertEquals(
+        buckets(),
+        Array(2).fill(await addressBucketOf(null)),
+        `with FORWARD_SECRET ${label}, both creates are in the one shared count`,
+      );
+    } finally {
+      Deno.env.set("FORWARD_SECRET", FORWARD_SECRET);
+    }
+  }
+  // The control: with FORWARD_SECRET back, the same headers count for the address.
+  setup({ CREATE_LIMIT_ANONYMOUS: "5", FORWARD_SECRET_PREVIOUS: "the-old-secret" });
+  await createTimes(1, ask, signedWithOld());
+  assertEquals(buckets(), [await addressBucketOf(HOME)], "with FORWARD_SECRET set, the old value still counts");
+});
+
 Deno.test("with no forwarder, no address header that a caller sends changes the count", async () => {
   setup({ CREATE_LIMIT_ANONYMOUS: "3" });
   await createTimes(1, ask, { "x-forwarded-for": "198.51.100.1" });
@@ -346,10 +376,16 @@ Deno.test("the demo has one number for all callers, and a full demo does not sto
     const res = await create({ source: "try_it" }, forwarded(`198.51.100.${i}`));
     assertEquals(res.status, 201, `status of demo create ${i + 1}`);
   }
+  // The oldest demo create leaves the hour in ten minutes. The refusal gives that time.
+  tables.create_reservations.find((row) => row.bucket === "demo")!.created_at = new Date(Date.now() - 50 * 60000)
+    .toISOString();
   const full = await Promise.all(Array.from({ length: 3 }, (_, i) => create({ source: "try_it" }, forwarded(`203.0.113.${50 + i}`))));
   for (const res of full) {
     assertEquals(res.status, 429, "status of a demo create after 60 in one hour");
     assertEquals(res.json.error, "try_it_rate_limited", "error");
+    const seconds = Number(res.json.retry_after_seconds);
+    assert(Number.isInteger(seconds) && seconds > 590 && seconds <= 600, `retry_after_seconds: ${res.json.retry_after_seconds}`);
+    assertEquals(res.headers.get("retry-after"), String(seconds), "Retry-After header");
   }
   assertEquals(tables.grills.length, 60, "clarifications created");
   assertEquals(buckets().filter((bucket) => bucket === "demo").length, 60, "places held in the demo count");
@@ -477,6 +513,17 @@ Deno.test("no reply, no webhook payload and no clarification carries the hash or
   assert(outbound.length >= 2, "the webhook and the mail went out");
   for (const request of outbound) hidden(`the request to ${new URL(request.url).host}`, request.body);
   hidden("the clarifications table", tables.grills);
+});
+
+Deno.test("a configured number that the database cannot take is ignored, and the default holds", async () => {
+  // The database function takes PostgreSQL integers. The stand-in refuses a larger number, as the database does.
+  for (const value of ["2147483648", "9007199254740993", "1e12", "-1", "2.5", "many"]) {
+    setup({ CREATE_LIMIT_ANONYMOUS: value });
+    await createTimes(30, ask, forwarded(HOME));
+    assertRefused(await create(ask, forwarded(HOME)), "limit of 30 clarifications");
+  }
+  setup({ CREATE_LIMIT_ANONYMOUS: "2147483647" });
+  await createTimes(31, ask, forwarded(HOME));
 });
 
 Deno.test("with no CALLER_HASH_SECRET, a create returns an error that names the secret", async () => {

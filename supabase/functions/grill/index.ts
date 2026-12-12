@@ -201,7 +201,16 @@ Deno.serve(async (req) => {
         ),
     });
     if (demo) {
-      limits.push({ bucket: "demo", limit: 60, refuse: () => json({ error: "try_it_rate_limited" }, 429) });
+      // The demo page looks for this error name. The retry time is the same pair as in every other refusal.
+      limits.push({
+        bucket: "demo",
+        limit: 60,
+        refuse: (wait) =>
+          new Response(JSON.stringify({ error: "try_it_rate_limited", retry_after_seconds: wait }), {
+            status: 429,
+            headers: { ...CORS, "Content-Type": "application/json", "Retry-After": String(wait) },
+          }),
+      });
     }
   }
   let refused;

@@ -178,6 +178,10 @@ function reserve(init: { headers: Headers; body: string }) {
     return Response.json({ message: "the database failed" }, { status: reservations.status });
   }
   const { buckets, limits } = JSON.parse(init.body) as { buckets: string[]; limits: number[] };
+  // The real function takes PostgreSQL integers. The database refuses any other number.
+  if (limits.some((limit) => !Number.isInteger(limit) || Math.abs(limit) > 2147483647)) {
+    return Response.json({ message: "value out of range for type integer" }, { status: 400 });
+  }
   const now = Date.now();
   for (const [i, bucket] of buckets.entries()) {
     const held = tables.create_reservations

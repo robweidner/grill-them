@@ -100,14 +100,17 @@ async function signature(secret: string, address: string, time = Math.floor(Date
 
 // The forwarded address, when a forwarder signed it a short time ago. Otherwise nothing.
 // FORWARD_SECRET_PREVIOUS holds the old value while the operator changes the secret.
+// It counts only together with FORWARD_SECRET. With no FORWARD_SECRET the function trusts no
+// forwarded address, so an operator who removes that one secret turns the trust off.
 async function forwardedAddress(req: Request) {
+  const current = Deno.env.get("FORWARD_SECRET");
+  if (!current) return null;
   const address = req.headers.get(FORWARD_ADDRESS_HEADER)?.trim();
   const [time, mac] = (req.headers.get(FORWARD_SIGNATURE_HEADER) ?? "").split(".");
   if (!address || !/^\d{1,12}$/.test(time ?? "") || !/^[0-9a-f]{64}$/.test(mac ?? "")) return null;
   if (Math.abs(Date.now() / 1000 - Number(time)) > FORWARD_SIGNATURE_SECONDS) return null;
   const given = Uint8Array.from(mac.match(/../g)!, (pair) => parseInt(pair, 16));
-  for (const name of ["FORWARD_SECRET", "FORWARD_SECRET_PREVIOUS"]) {
-    const secret = Deno.env.get(name);
+  for (const secret of [current, Deno.env.get("FORWARD_SECRET_PREVIOUS")]) {
     // verify compares in constant time.
     if (
       secret &&
@@ -172,7 +175,7 @@ export function addressBucket(address: string | null) {
 
 // The stored value for a caller with no credential: a keyed hash of the address bucket.
 // The address cannot be read back from it. The key has no date, so a count holds across midnight.
-// The database deletes the value when it is older than one hour.
+// A job in the database deletes the rows that are older than one hour (supabase/README.md).
 export async function callerHash(address: string | null) {
   const secret = Deno.env.get("CALLER_HASH_SECRET");
   if (!secret) throw Error("caller_hash_secret_missing");
@@ -184,11 +187,15 @@ export async function callerHash(address: string | null) {
   return hex(mac);
 }
 
-// An hourly number from a function secret, or the default when the secret is unset or not a number.
+// The largest number that the database function takes: its limits are PostgreSQL integers.
+const LARGEST_LIMIT = 2147483647;
+
+// An hourly number from a function secret. The default holds when the secret is unset, when it is not
+// a whole number, and when it is below 0 or above the largest number that the database function takes.
 export function hourlyLimit(name: string, fallback: number) {
   const raw = Deno.env.get(name)?.trim();
   const n = Number(raw);
-  return raw && Number.isInteger(n) && n >= 0 ? n : fallback;
+  return raw && Number.isInteger(n) && n >= 0 && n <= LARGEST_LIMIT ? n : fallback;
 }
 
 // Reserves one create in every bucket, or in none. The database counts the last hour and writes the
