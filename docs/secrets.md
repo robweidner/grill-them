@@ -37,7 +37,7 @@ The scripts in `scripts/` and the tests read some other names for local runs. Th
 
 ### Names a platform writes
 
-Do not put these names in Doppler. The platform sets them.
+Do not put these names in Doppler. A platform or the framework sets them.
 
 | Name | Read by | Kind | Who writes it |
 | --- | --- | --- | --- |
@@ -47,12 +47,13 @@ Do not put these names in Doppler. The platform sets them.
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Web app | public | The Supabase integration for Vercel. |
 | `SUPABASE_URL` | Web app | public | The Supabase integration for Vercel. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Web app | secret | See the note below. |
+| `NODE_ENV` | Web app | public | Next.js sets it. Do not set it yourself. |
 
 Notes:
 
 - Supabase refuses a function secret whose name starts with `SUPABASE_`. A name like that in `prd` or in `prd_supabase` cannot sync to Supabase.
 - The server routes of the web app read `SUPABASE_SERVICE_ROLE_KEY`. On 2026-12-12 the Supabase integration page for Vercel did not list this name. Look in your Vercel project. If the name is not there, set it in Vercel or in `prd_vercel`. Do not put it in `prd`.
-- If you do not use the Supabase integration for Vercel, set the four web app names yourself, in Vercel or in `prd_vercel`.
+- If you do not use the Supabase integration for Vercel, set the four Supabase names of the web app yourself, in Vercel or in `prd_vercel`.
 - Set the two `NEXT_PUBLIC_*` names for your own project. If they are not set, the web app uses the values in `lib/supabase.ts`.
 
 ## Recommended Doppler layout
@@ -88,13 +89,14 @@ A person does the steps that enter a value or give access. An agent can help wit
 
 1. Create a Doppler project. Use the name `grill-them`, or change `project` in `doppler.yaml`.
 2. Under `prd`, create the branch configs `prd_supabase` and `prd_vercel`.
-3. Enter each value in the config that the table recommends. Use the Doppler dashboard, or use the command in [Add a name](#add-a-name).
-4. Create the Supabase sync from `prd_supabase`. Doppler asks for a Supabase personal access token. Create the token yourself. Paste it into Doppler.
-5. Create the Vercel sync from `prd_vercel`. Select the Production environment. Doppler needs one sync for each Vercel environment. Doppler also asks for a Vercel variable type. Read [Doppler's Vercel page](https://docs.doppler.com/docs/vercel) before you select one.
-6. Deploy the web app again. Vercel applies a changed variable only to a new deployment. The functions read a new secret immediately.
-7. Do the checks in [Check a sync without reading values](#check-a-sync-without-reading-values).
+3. Enter each value in the config that the table recommends. Use the Doppler dashboard.
+4. Do the comparison in [Before you create a sync](#before-you-create-a-sync) for each of the two syncs.
+5. Create the Supabase sync from `prd_supabase`. Doppler asks for a Supabase personal access token. Create the token yourself. Paste it into Doppler.
+6. Create the Vercel sync from `prd_vercel`. Select the Production environment. Doppler needs one sync for each Vercel environment. Doppler also asks for a Vercel variable type. Read [Doppler's Vercel page](https://docs.doppler.com/docs/vercel) before you select one.
+7. Deploy the web app again. Vercel applies a changed variable only to a new deployment. The functions read a new secret immediately.
+8. Do the checks in [Check a sync without reading values](#check-a-sync-without-reading-values).
 
-Some hosts do not show a value after you save it. `supabase secrets list` prints a digest, not the value. Vercel does not show a variable of type Secret again. To move such a value into Doppler, get it from its source again or make a new one.
+Some hosts do not show a value after you save it. `supabase secrets list` prints a digest, not the value. Vercel does not show a variable of type Secret again. People with access to the Vercel project can view a variable of a different type. To move a value that you cannot view into Doppler, get it from its source again or make a new one.
 
 For local work, use these commands:
 
@@ -106,27 +108,52 @@ doppler run -- npm run dev
 
 `doppler setup` reads `doppler.yaml` and selects the `dev` config. `doppler run` gives the `dev` values to the command. Do not use it with a command that prints its environment.
 
+## Before you create a sync
+
+A sync starts when you create it. Doppler's Supabase page says that the secrets sync immediately. Compare the names first.
+
+1. List the names in the branch config. The list of a branch config includes the names from `prd`.
+
+   ```bash
+   doppler secrets --only-names --project grill-them --config prd_supabase
+   ```
+
+2. List the names at the destination. Use `supabase secrets list` for Supabase. Use the project settings for Vercel.
+3. Write the owner of each name at the destination. The owner is Doppler, a platform or integration, or a person who set the name by hand.
+4. Find each name that is in the two lists. Expect the sync to replace the value at the destination with the value from Doppler.
+5. Give each name one owner. If Doppler owns the name, make sure that Doppler holds the correct value. If Doppler does not own the name, remove the name from the Doppler config before you create the sync.
+
+## Delete a sync
+
+When you delete a sync, Doppler asks what to do with the synced values at the destination. Doppler's Vercel page shows this choice. The maintainers saw the same choice for the Supabase sync.
+
+Select the option that keeps the values at the destination. The functions and the web app continue to work with those values.
+
+Delete the values at the destination only as a separate decision, when you want those names removed from the host. If you delete them, the functions or the web app lose those names.
+
 ## Add a name
 
 1. Find the side that reads the name. Select the config from the layout above.
-2. Enter the value in Doppler. Use the dashboard, or run this command in your own terminal:
-
-   ```bash
-   doppler secrets set NAME --silent --project grill-them --config prd_supabase
-   ```
-
-   The command asks for the value, so the value does not go into the shell history. `--silent` stops the command from printing the value when it finishes.
+2. Enter the value in the Doppler dashboard.
 3. Wait for the sync. If the web app reads the name, deploy the web app again.
 4. Check the name at the destination.
 5. Add the name to the table on this page in the same pull request as the code that reads it.
 
+Do not enter a value with the Doppler CLI. `doppler secrets set` reads the value as normal terminal input. Doppler's documentation says that this keeps the value out of the shell history. It does not say that the terminal hides the value. The terminal can show the value while you type or paste it. A recording of the terminal or of the screen can keep it. Without `--silent`, the command also prints the value when it finishes.
+
 ## Rotate a value
 
-1. Make the new value at its source.
-2. Enter the new value in Doppler, in the config that holds the name. A change in `prd` reaches both branch configs.
-3. If the web app reads the name, deploy the web app again.
-4. Check the destination. At Supabase, the digest of the name changes.
-5. Cancel the old value at its source.
+Do not cancel the old value until the checks in step 6 pass. A config that still holds the old value stops working when you cancel it.
+
+1. Make the new value at its source. Keep the old value active.
+2. In the Doppler dashboard, find each config that holds the name. Look in `prd` and in the two branch configs. Look in `dev` and `stg` too, if they use the same credential.
+3. Find out if a branch config holds its own value for the name. A change in `prd` does not reach a branch config that holds its own value. Doppler's page on [comparing secrets](https://docs.doppler.com/docs/comparing-secrets) says that a row with an inherited value shows the source config.
+4. Enter the new value in each config that holds its own value for the name.
+5. If the web app reads the name, deploy the web app again.
+6. Check each destination that reads the name:
+   - At Supabase, the digest of the name must change. If the digest is the same, a config still holds the old value. Go back to step 2.
+   - At Vercel, a name check cannot show that the new value arrived. A person must use the feature that reads the name, on the new deployment, and see that it works.
+7. Cancel the old value at its source.
 
 ## Remove a name
 
@@ -144,8 +171,8 @@ doppler run -- npm run dev
   ```
 
 - At Supabase, `supabase secrets list` prints each name with a digest. Compare the names with the Doppler list. A digest changes when the value changes.
-- At Vercel, the project settings list the variable names for each environment. Do not run `vercel env pull`. It writes the values to a file.
-- Then use the feature that reads the name, on your own deployment.
+- At Vercel, the project settings list the variable names for each environment. A name in that list shows that the variable is there. It does not show which value the variable holds. Do not run `vercel env pull`. It writes the values to a file.
+- Then use the feature that reads the name, on your own deployment. This is the only check that shows that a value is correct.
 
 Do not run `doppler secrets` without `--only-names`. Do not run `doppler secrets download`. Both print values.
 
@@ -156,8 +183,8 @@ The maintainers checked the items below on 2026-12-12.
 The documentation says:
 
 - `doppler.yaml` has a `setup` list with `project` and `config`. `doppler setup` reads it. ([Doppler CLI](https://docs.doppler.com/docs/cli))
-- A change to a root config updates its branch configs. ([Root configs](https://docs.doppler.com/docs/root-configs), [Branch configs](https://docs.doppler.com/docs/branch-configs))
-- The Supabase sync uses a Supabase personal access token. You can check the result with `supabase secrets list`. ([Doppler and Supabase](https://docs.doppler.com/docs/supabase))
+- A change to a root config updates its branch configs. A value that a branch config overrode stays as it is. ([Root configs](https://docs.doppler.com/docs/root-configs), [Branch configs](https://docs.doppler.com/docs/branch-configs), [Deletion recovery](https://docs.doppler.com/docs/deletion-recovery))
+- The Supabase sync uses a Supabase personal access token. The secrets sync immediately when you create the sync. You can check the result with `supabase secrets list`. You can create a separate sync for each Supabase branch. ([Doppler and Supabase](https://docs.doppler.com/docs/supabase))
 - Each Vercel environment needs its own sync. When you delete a Vercel sync, Doppler offers to delete the synced variables in Vercel. ([Doppler and Vercel](https://docs.doppler.com/docs/vercel))
 - `doppler secrets --only-names` prints names only. ([Accessing secrets](https://docs.doppler.com/docs/accessing-secrets))
 - Functions read a new secret immediately. A custom secret name cannot start with `SUPABASE_`. ([Supabase function secrets](https://supabase.com/docs/guides/functions/secrets))
@@ -169,5 +196,5 @@ The maintainers saw the behaviour below in December 2026. The documentation did 
 - A sync adds and updates the names that Doppler manages. It leaves the other names at the destination.
 - When you delete a name in Doppler, the sync removes it at the destination.
 - Doppler adds `DOPPLER_CONFIG`, `DOPPLER_ENVIRONMENT` and `DOPPLER_PROJECT` at the destination.
-- Doppler accepts one sync for each Supabase project.
-- When you delete the Supabase sync, Doppler asks if it must leave or delete the synced secrets. If you select delete, the functions lose those names.
+- For a Supabase project with no branches, Doppler accepted one sync only.
+- When you delete the Supabase sync, Doppler asks if it must leave or delete the synced secrets. See [Delete a sync](#delete-a-sync).

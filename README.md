@@ -109,4 +109,4 @@ npm run dev
 
 Backend source and migrations are in `supabase/` (see `supabase/README.md`).
 
-`docs/secrets.md` lists the environment variables and gives an optional Doppler layout for them.
+[`docs/secrets.md`](docs/secrets.md) lists the environment variables and gives an optional Doppler layout for them.
