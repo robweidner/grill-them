@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./lib/core/adapters/ts-resolve.mjs --test lib/core/adapters/adapters.test.ts lib/cloud/domains.test.ts",
+    "test": "node --import ./lib/core/adapters/ts-resolve.mjs --test lib/core/adapters/adapters.test.ts lib/cloud/domains.test.ts lib/cloud/caller-address.test.ts",
+    "test:functions": "deno test --no-prompt --allow-env --allow-read supabase/functions/tests/",
+    "test:database": "scripts/test-create-reservations.sh",
     "check": "npm run typecheck && npm test",
     "test:hosts": "node scripts/host-fixture.mjs",
     "test:hosts:redirect": "node scripts/host-fixture.mjs --redirect-on"
