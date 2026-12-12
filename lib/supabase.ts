@@ -4,8 +4,8 @@ import { createBrowserClient } from "@supabase/ssr";
 export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://zllvbbqyylomeqqpyllu.supabase.co";
 export const SUPABASE_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_XiP92jE4D0hj5qMeZ9zB7Q_x3DFiFDA";
-// Keep the user on whichever domain they started on.
-export const SITE = (origin: string) => ((process.env.NODE_ENV === "development" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) || /^https:\/\/(www\.)?grillthem\.app$/.test(origin) ? origin : "https://grillthem.app");
+// Keep the user on whichever domain they started on: grillthem.app or pleaseclarify.com.
+export const SITE = (origin: string) => ((process.env.NODE_ENV === "development" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) || /^https:\/\/(www\.)?(grillthem\.app|pleaseclarify\.com)$/.test(origin) ? origin : "https://grillthem.app");
 
 export function supabaseBrowser() {
   return createBrowserClient(SUPABASE_URL, SUPABASE_KEY);

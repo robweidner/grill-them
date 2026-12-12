@@ -14,6 +14,8 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const BASE = (Deno.env.get("BASE_URL") || "https://grillthem.app").replace(/\/+$/, "");
+// Answer links for a Please Clarify grill use this origin, such as https://pleaseclarify.com. Unset: they use BASE.
+const CLARIFY_BASE = (Deno.env.get("CLARIFY_BASE_URL") || "").replace(/\/+$/, "");
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
@@ -214,7 +216,8 @@ Deno.serve(async (req) => {
 
   const answer_url = `${BASE}/api/answer`;
   const status_url = `${BASE}/api/status?id=${row.id}&r=${read_token}`;
-  const answer_page_url = `${BASE}/a/${row.id}?t=${token}`;
+  const pageBase = brand_variant === "please-clarify" && CLARIFY_BASE ? CLARIFY_BASE : BASE;
+  const answer_page_url = `${pageBase}/a/${row.id}?t=${token}`;
   const out: Record<string, unknown> = {
     request_id: row.id,
     answer_token: token,

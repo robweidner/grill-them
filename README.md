@@ -11,7 +11,7 @@ This repository holds two products.
 | **Grill Them** | https://grillthem.app | Developers. This is the open-source core: the MIT protocol, the MCP server, six harness adapters, webhooks, and a planned multiplayer version of `/grill-me`. |
 | **Please Clarify** | https://grillthem.app/clarify | Professionals and families. This is the hosted version. The web link is live. iMessage (through Photon), WhatsApp, email, and phone contacts are planned. |
 
-The same page also serves Please Clarify at `/?brand=clarify` and on a `pleaseclarify.*` domain. Set `CLARIFY_CANONICAL_HOST` to the exact Please Clarify production hostname to use it for canonical and social URLs. Otherwise these point to `https://grillthem.app/clarify` and its social card. The Please Clarify page does not name Grill Them, except in one small footer link.
+The same page also serves Please Clarify at `/?brand=clarify` and on a `pleaseclarify.*` domain. On a `pleaseclarify.*` host the page is the home page, `/clarify` redirects to `/`, and canonical and social URLs point to `https://pleaseclarify.com/`. Elsewhere they point to `https://grillthem.app/clarify` and its social card. Set `CLARIFY_REDIRECT_ORIGIN=https://pleaseclarify.com` to redirect `grillthem.app/clarify` there permanently. It is off by default. Set the Supabase secret `CLARIFY_BASE_URL=https://pleaseclarify.com` to build answer links for Please Clarify clarifications on that domain. The Please Clarify page does not name Grill Them, except in one small footer link.
 
 ## 10-second demo
 
