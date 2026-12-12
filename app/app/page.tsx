@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabaseBrowser, displayName } from "@/lib/supabase";
+import { isClarifyHost } from "@/lib/cloud/brand";
 import { isIncoming, isSent, shareQuestion, sortInbox, stateOf, threadsOf, type Grill } from "@/lib/grills";
 import { contextPhrase, contextSentence, isTone, safeAnswerUrl, shareMessage, type Tone } from "@/lib/share";
 import { alertState, playChime, primeAudio, requestAlerts, type AlertState } from "@/lib/notify";
@@ -219,6 +220,8 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
       if (context) body.context = context;
       if (f.buddyId || buddy) body.buddy_id = f.buddyId ?? buddy?.id;
       if (f.parent) body.parent_grill_id = f.parent.id; // makes the follow-up part of that grill's thread
+      // Asked from pleaseclarify.*: the clarification records the Please Clarify brand. Its answer link stays on grillthem.app for now.
+      if (isClarifyHost(window.location.host)) body.brand_variant = "please-clarify";
       const r = await fetch("/api/grill", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` },

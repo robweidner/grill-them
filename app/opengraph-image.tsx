@@ -1,10 +1,16 @@
 import { ImageResponse } from "next/og";
+import { headers } from "next/headers";
+import { isClarifyHost } from "@/lib/cloud/brand";
+import { clarifyCard } from "@/lib/cloud/clarify-card";
 
 export const alt = "Grill Them: Stop being the copy-paste bottleneck between two AIs.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default function OgImage() {
+// The Grill Them card. A pleaseclarify.* host gets the Please Clarify card from the same address,
+// rendered here: the image never comes from the other brand, and no request leaves this route.
+export default async function OgImage() {
+  if (isClarifyHost((await headers()).get("host"))) return clarifyCard();
   return new ImageResponse(
     (
       <div

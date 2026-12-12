@@ -4,6 +4,15 @@
  *
  *   node scripts/eval.mjs
  *   BASE_URL=https://grillthem.app node scripts/eval.mjs
+ *   CLARIFY_URL=https://pleaseclarify.com node scripts/eval.mjs
+ *
+ * Each run needs EVAL_LIVE=1 or --live. The eval reads from and writes to the hosted site and
+ * the hosted Supabase project, even with a local BASE_URL. Without the opt-in it contacts
+ * nothing, says so, and exits.
+ *
+ * The Please Clarify host checks run against CLARIFY_URL when it is set. Against a
+ * local BASE_URL they send the Host header pleaseclarify.com instead. Otherwise
+ * they are skipped and the summary says so.
  *
  * Keeps every v2 and v3 check (multi-question round trips, Cloud API auth
  * boundaries, anon REST lockouts), then adds the Phase 3 and Phase 4
@@ -12,6 +21,12 @@
  * Zero dependencies. Talks only to the deployed site and the public
  * Supabase REST API. It does not edit schema or application code.
  */
+
+if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
+  console.log("Live eval not run. It reads from and writes to the hosted site and Supabase project.");
+  console.log("Set EVAL_LIVE=1 or pass --live to run it. No request was sent.");
+  process.exit(0);
+}
 
 const BASE = (process.env.BASE_URL || "https://grillthem.app").replace(/\/$/, "");
 const SB_URL = (process.env.SUPABASE_URL || "https://zllvbbqyylomeqqpyllu.supabase.co").replace(/\/$/, "");
@@ -98,6 +113,39 @@ async function hit(method, url, { headers, body, redirect } = {}) {
       finalUrl: url,
     };
   }
+}
+
+const CLARIFY_URL = (process.env.CLARIFY_URL || "").replace(/\/$/, "");
+const LOCAL_BASE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
+const CLARIFY_ORIGIN = "https://pleaseclarify.com";
+
+// GET a path on the Please Clarify host without following redirects. fetch() drops a Host header,
+// so a local server gets the request through node:http. Returns null when there is no host to test.
+async function hitClarify(path) {
+  if (CLARIFY_URL) return hit("GET", `${CLARIFY_URL}${path}`, { redirect: "manual" });
+  if (!LOCAL_BASE) return null;
+  const { request } = await import("node:http");
+  const started = performance.now();
+  return new Promise((resolve) => {
+    const req = request(`${BASE}${path}`, { headers: { host: "pleaseclarify.com" }, timeout: TIMEOUT_MS }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => (text += chunk));
+      res.on("end", () => {
+        const headers = {};
+        for (const [key, value] of Object.entries(res.headers)) headers[key] = Array.isArray(value) ? value.join(", ") : String(value);
+        resolve({ error: false, status: res.statusCode, ms: Math.round(performance.now() - started), text, json: null, headers, finalUrl: `${BASE}${path}` });
+      });
+    });
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", (err) => resolve({ error: true, status: 0, ms: Math.round(performance.now() - started), text: String(err), json: null, headers: {}, finalUrl: `${BASE}${path}` }));
+    req.end();
+  });
+}
+
+function canonicalOf(html) {
+  const tag = (String(html || "").match(/<link\b[^>]*\brel=["']canonical["'][^>]*>/i) || [])[0] || "";
+  return decodeEntities(tag.match(/\bhref=["']([^"']*)["']/i)?.[1] || "");
 }
 
 function crashy(text) {
@@ -1098,6 +1146,58 @@ async function main() {
       pass,
       pass ? `200; h1=${h1}; funnel shell` : `h1=${JSON.stringify(h1)} :: ${snippet(html)}`,
     );
+  }
+
+  // Please Clarify on its own domain: the home page is the landing page, /clarify redirects to it,
+  // every absolute URL names https://pleaseclarify.com, and the signed-in app never shows Grill Them tags.
+  const clarifyHome = await hitClarify("/");
+  if (!clarifyHome) {
+    console.log("Please Clarify host checks skipped: set CLARIFY_URL, or run against a local BASE_URL.");
+  } else {
+    const label = CLARIFY_URL || "Host: pleaseclarify.com";
+    {
+      const res = clarifyHome;
+      const surface = clarifySurface(res);
+      const html = res.text || "";
+      const urls = [canonicalOf(html), ...metaContents(html, "og:url"), ...metaContents(html, "og:image"), ...metaContents(html, "twitter:image")];
+      const own = urls.length === 4 && urls.every((u) => u.startsWith(`${CLARIFY_ORIGIN}/`) || u === CLARIFY_ORIGIN);
+      const pass = surface.pass && own;
+      record(
+        "Please Clarify domain serves the landing page at / with pleaseclarify.com canonical and social URLs",
+        `GET / (${label})`,
+        res,
+        pass,
+        pass ? `200; Please Clarify landing; ${urls.join(" ")}` : `surface=${surface.pass}; urls=${urls.join(" ")} :: ${snippet(res.text)}`,
+      );
+    }
+    {
+      const res = await hitClarify("/clarify?utm_source=eval");
+      const location = header(res, "location");
+      const pass = !res.error && res.status === 308 && /^(https:\/\/(www\.)?pleaseclarify\.com)?\/\?utm_source=eval$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/\?utm_source=eval$/.test(location);
+      record(
+        "Please Clarify domain redirects /clarify to / and keeps the query",
+        `GET /clarify (${label})`,
+        res,
+        pass,
+        pass ? `308 -> ${location}` : `status=${res.status}; location=${location || "(none)"}`,
+      );
+    }
+    {
+      const res = await hitClarify("/app");
+      const html = res.text || "";
+      const title = textOf(html, "title");
+      const images = [...metaContents(html, "og:image"), ...metaContents(html, "twitter:image")];
+      const pass =
+        !res.error && res.status === 200 && title === CLARIFY_TITLE && images.length > 0 &&
+        images.every((u) => u.startsWith(`${CLARIFY_ORIGIN}/clarify/social-card`)) && !crashy(html);
+      record(
+        "Please Clarify domain gives the signed-in app Please Clarify metadata, not Grill Them",
+        `GET /app (${label})`,
+        res,
+        pass,
+        pass ? `200; title=${title}; images=${images.join(" ")}` : `title=${JSON.stringify(title)}; images=${images.join(" ")} :: ${snippet(html)}`,
+      );
+    }
   }
 
   {
