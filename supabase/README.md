@@ -100,10 +100,10 @@ How the migration for the limits builds its index: the file creates the table an
 
 ## Tests
 
-Tests for the functions are in `functions/tests/`. They need no database and no network. A stand-in in memory answers the database calls:
+Tests for the functions are in `functions/tests/`. They need no database and no network. A stand-in in memory answers the database calls. The functions use no package from `package.json`, and `DENO_NO_PACKAGE_JSON=1` tells Deno not to look for `node_modules`:
 
 ```bash
-deno test --no-prompt --allow-env --allow-read supabase/functions/tests/
+DENO_NO_PACKAGE_JSON=1 deno test --no-prompt --allow-env --allow-read supabase/functions/tests/
 ```
 
 The test for the migration of the limits needs `psql` and a PostgreSQL server on this machine. It makes a database, applies the migration, calls `reserve_create` from many sessions at the same moment, and drops the database. It refuses a host that is not this machine:

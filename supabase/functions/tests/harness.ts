@@ -8,7 +8,7 @@
 // - A contact webhook does not use fetch. It resolves the host and opens its own connection.
 //   Run the tests with no network permission, and that path reports `webhook_status: "failed"`.
 //
-// Run: deno test --no-prompt --allow-env --allow-read supabase/functions/tests/
+// Run: DENO_NO_PACKAGE_JSON=1 deno test --no-prompt --allow-env --allow-read supabase/functions/tests/
 import { createHmac } from "node:crypto";
 
 export const SUPABASE_URL = "https://db.test.example";

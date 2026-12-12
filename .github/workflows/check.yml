@@ -24,9 +24,12 @@ jobs:
       - run: npm run check
 
   # The tests of the Edge Functions. They use no database and no network.
+  # The functions use no package from package.json, so Deno must not look for node_modules.
   functions:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      DENO_NO_PACKAGE_JSON: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
