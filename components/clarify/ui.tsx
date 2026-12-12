@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 // Shared pieces of the Please Clarify answer page and its sample. Warm paper, one centered card.
 // Nothing here may use a Grill Them color, icon or name.
 
-export const focusRing = "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage";
+export const focusRing = "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage";
 export const cardClass = "box-border flex flex-col rounded-[28px] border border-hairline bg-card";
 export const primaryBase = `h-14 w-full rounded-full text-base font-semibold transition ${focusRing}`;
 export const primaryOn = "bg-sage text-card hover:bg-[#1F4539]";
