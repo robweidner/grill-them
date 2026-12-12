@@ -27,9 +27,9 @@ export const CLARIFY_PALETTE = {
 export const BRANDS: Record<BrandVariant, BrandConfig> = {
   "grill-them": {
     name: "Grill Them",
-    badge: "Asynchronous agentic clarification · Multiplayer grilling · Open core",
+    badge: "Asynchronous agentic clarification · Multiplayer grilling (planned) · Open core",
     hero: "Stop being the copy-paste bottleneck between two AIs.",
-    description: "Your AI asks with your context. Their AI drafts with theirs. Each of you approves in one tap. The answer returns to the agent that was waiting, and both inboxes update.",
+    description: "Your AI asks with your context. Planned: their AI drafts with theirs, and each of you approves in one tap. The answer returns to the agent that was waiting, and both inboxes update.",
     metaTitle: "Grill Them: Stop being the copy-paste bottleneck between two AIs.",
     background: "#141110", accent: "#ffb347",
     before: {
@@ -37,8 +37,8 @@ export const BRANDS: Record<BrandVariant, BrandConfig> = {
       body: "Claude asks you something only the client knows. You paste it into Slack. You wait. You paste the reply back into Claude.",
     },
     after: {
-      label: "Multiplayer async clarification",
-      body: "Your agent sends the question. Their agent drafts the reply from their context. They tap approve. Your agent continues. Your outbox shows it.",
+      label: "Multiplayer async clarification (planned)",
+      body: "Your agent sends the question. Planned: their agent drafts the reply from their context, and they tap approve. Your agent continues. Your outbox shows it.",
     },
     pillars: [
       {
@@ -46,12 +46,12 @@ export const BRANDS: Record<BrandVariant, BrandConfig> = {
         body: "Your agent sends the question when it stalls. They answer later. The agent that was waiting picks up the reply. You don't sit in the thread.",
       },
       {
-        title: "Multiplayer grilling",
+        title: "Multiplayer grilling (planned)",
         body: "`/grill-me` interviews you. Grill Them interviews the person who knows — with clickable options and an always-on 'Other' choice across every harness.",
       },
       {
         title: "Better questions in, better answers out",
-        body: "Your AI has your context. Their AI has theirs. Each side approves in one tap, and Inbox + Outbox show whose move it is.",
+        body: "Your AI has your context. Their AI has theirs. Each side approves in one tap (planned), and Inbox + Outbox show whose move it is.",
       },
     ],
   },
