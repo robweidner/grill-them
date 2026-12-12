@@ -2,13 +2,13 @@
 /**
  * Live eval for Grill Them security, privacy, demo, and brand invariants.
  *
- *   node scripts/eval.mjs
- *   BASE_URL=https://grillthem.app node scripts/eval.mjs
- *   CLARIFY_URL=https://pleaseclarify.com node scripts/eval.mjs
+ *   EVAL_LIVE=1 node scripts/eval.mjs
+ *   EVAL_LIVE=1 BASE_URL=https://grillthem.app node scripts/eval.mjs
+ *   EVAL_LIVE=1 CLARIFY_URL=https://pleaseclarify.com node scripts/eval.mjs
  *
  * Each run needs EVAL_LIVE=1 or --live. The eval reads from and writes to the hosted site and
  * the hosted Supabase project, even with a local BASE_URL. Without the opt-in it contacts
- * nothing, says so, and exits.
+ * nothing, says that 0 checks ran, and exits with status 2. A run with no check is never a pass.
  *
  * The Please Clarify host checks run against CLARIFY_URL when it is set. Against a
  * local BASE_URL they send the Host header pleaseclarify.com instead. Otherwise
@@ -20,12 +20,31 @@
  * the Clarification Hub shell, and the please-clarify page_view event.
  * Zero dependencies. Talks only to the deployed site and the public
  * Supabase REST API. It does not edit schema or application code.
+ *
+ * The two label-routing checks ask with a recipient label and no credential.
+ * A service without that rule calls the operator webhook for the label, so run
+ * this script only against a service that has the rule. EVAL_WEBHOOK_LABEL
+ * sets the label. Use one that matches a WEBHOOK_<SLUG> function secret.
+ *
+ * One run creates 6 clarifications with no credential from one address. The
+ * service allows such a caller 30 in one hour by default, so a sixth run in one
+ * hour gets 429. EVAL_CREATE_LIMIT=1 adds a last check that creates until the
+ * service refuses. After that check the address must wait up to one hour.
+ * Use it on a test service only.
+ *
+ * The create limits use one table and one database function. Each is requested
+ * with the publishable key, and the database must refuse both. A refusal counts
+ * only when the database made it. EVAL_SESSION_TOKEN adds the signed-in checks:
+ * the access token of a signed-in test account reads one allowed column of the
+ * clarifications as the control, and then the table and the function must be
+ * refused. The script never prints the token.
  */
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
-  console.log("Live eval not run. It reads from and writes to the hosted site and Supabase project.");
-  console.log("Set EVAL_LIVE=1 or pass --live to run it. No request was sent.");
-  process.exit(0);
+  console.error("NOT RUN: 0 checks ran. This is not a pass.");
+  console.error("The live eval reads from and writes to the hosted site and Supabase project, so each run needs an opt-in.");
+  console.error("Set EVAL_LIVE=1 or pass --live to run it. No request was sent.");
+  process.exit(2);
 }
 
 const BASE = (process.env.BASE_URL || "https://grillthem.app").replace(/\/$/, "");
@@ -33,6 +52,15 @@ const SB_URL = (process.env.SUPABASE_URL || "https://zllvbbqyylomeqqpyllu.supaba
 const PUBLISHABLE =
   process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_XiP92jE4D0hj5qMeZ9zB7Q_x3DFiFDA";
 const TIMEOUT_MS = Number(process.env.EVAL_TIMEOUT_MS || 25000);
+const WEBHOOK_LABEL = process.env.EVAL_WEBHOOK_LABEL || "grok";
+const CREATE_LIMIT_CHECK = process.env.EVAL_CREATE_LIMIT === "1";
+// The table and the function that hold the create limits. No reply may name them or a counting bucket.
+const LIMIT_TABLE = "create_reservations";
+const LIMIT_FUNCTION = "reserve_create";
+const LIMIT_WORDS = [LIMIT_TABLE, LIMIT_FUNCTION, "bucket"];
+// A column of the clarifications that a signed-in account may read. It is the control for the two above.
+const ALLOWED_COLUMN = "id";
+const SESSION_TOKEN = process.env.EVAL_SESSION_TOKEN || "";
 
 const MARKER = `eval-${Date.now().toString(36)}`;
 const DEMO_QUESTION = "Charcoal, gas, or pellet for your Christmas grill?";
@@ -599,6 +627,70 @@ async function main() {
     );
   }
 
+  {
+    const res = await hit("POST", `${BASE}/api/grill`, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        asker: "[EVAL]",
+        question: `[EVAL] Does a label alone reach a webhook? marker=${MARKER}`,
+        context: "[EVAL] live eval. Safe to ignore.",
+        recipient: WEBHOOK_LABEL,
+      }),
+    });
+    const pass =
+      !res.error &&
+      res.status === 201 &&
+      res.json?.webhook_source === "none" &&
+      res.json?.webhook_status === undefined &&
+      res.json?.webhook_auth === undefined;
+    record(
+      "recipient label with no credential reaches no webhook",
+      "POST /api/grill recipient=<label> (no auth)",
+      res,
+      pass,
+      pass ? `201 webhook_source=none for label ${WEBHOOK_LABEL}` : snippet(res.text),
+    );
+
+    const status = res.json?.request_id
+      ? await hit("GET", statusUrl(res.json.request_id, { r: res.json.read_token }))
+      : { status: 0, ms: 0, error: true, text: "skipped: create failed" };
+    const leaked = LIMIT_WORDS.filter((name) => (res.text || "").includes(name) || (status.text || "").includes(name));
+    const hidden = !res.error && res.status === 201 && !status.error && status.status === 200 && !leaked.length;
+    record(
+      "create and status replies name no create-limit table, function or bucket",
+      "POST /api/grill, GET /api/status?id=&r=",
+      status,
+      hidden,
+      hidden ? `neither reply has ${LIMIT_WORDS.join(" or ")}` : leaked.length ? `found ${leaked.join(", ")}` : snippet(status.text || res.text),
+    );
+  }
+
+  {
+    const res = await rpc("tools/call", {
+      name: "ask_for_clarification",
+      arguments: {
+        asker: "[EVAL]",
+        question: `[EVAL] Does a label alone reach a webhook over MCP? marker=${MARKER}`,
+        context: "[EVAL] live eval. Safe to ignore.",
+        recipient: WEBHOOK_LABEL,
+      },
+    });
+    const { data, raw } = toolPayload(res);
+    const pass =
+      !res.error &&
+      res.status === 200 &&
+      res.json?.result?.isError !== true &&
+      data?.webhook_source === "none" &&
+      data?.webhook_status === undefined;
+    record(
+      "MCP recipient label with no credential reaches no webhook",
+      "POST /api/mcp tools/call ask_for_clarification recipient=<label>",
+      res,
+      pass,
+      pass ? `webhook_source=none for label ${WEBHOOK_LABEL}` : snippet(raw || res.text),
+    );
+  }
+
   let demo = null;
   {
     const res = await hit("POST", `${BASE}/api/grill`, {
@@ -851,14 +943,18 @@ async function main() {
       data.read_token.length >= 20 &&
       typeof data?.answer_page_url === "string" &&
       data.answer_page_url.includes(`/a/${data.request_id}`) &&
-      Boolean(token);
+      Boolean(token) &&
+      typeof data?.expires_at === "string" &&
+      Date.parse(data.expires_at) > Date.now() &&
+      data?.status === "pending" &&
+      data?.webhook_source === "none";
     if (pass) mcp = { id: data.request_id, t: token, r: data.read_token };
     record(
-      "MCP ask_for_clarification returns read credentials",
+      "MCP ask_for_clarification returns read credentials and expires_at",
       "POST /api/mcp tools/call ask_for_clarification",
       res,
       pass,
-      pass ? `request_id=${data.request_id}` : snippet(raw || res.text),
+      pass ? `request_id=${data.request_id} expires_at=${data.expires_at}` : snippet(raw || res.text),
     );
   }
 
@@ -929,6 +1025,76 @@ async function main() {
       pass,
       pass ? `401 ${snippet(res.json?.message || res.json?.code || jsonError(res) || "blocked", 80)}` : snippet(res.text),
     );
+  }
+
+  {
+    // The table and the function of the create limits, each with the publishable key and then with a session.
+    const readColumn = (table, column, token) =>
+      hit("GET", `${SB_URL}/rest/v1/${table}?select=${column}&limit=1`, {
+        headers: { apikey: PUBLISHABLE, authorization: `Bearer ${token}`, accept: "application/json" },
+      });
+    // A call that the database allows would hold one place in a bucket that only this script names.
+    const reserve = (token) =>
+      hit("POST", `${SB_URL}/rest/v1/rpc/${LIMIT_FUNCTION}`, {
+        headers: {
+          apikey: PUBLISHABLE,
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify({ buckets: [`eval:${MARKER}`], limits: [1] }),
+      });
+    // The database refuses with the code 42501. A gateway that refuses the key answers
+    // with no such code, so a bad key cannot pass as a refusal.
+    const refusedByDatabase = (res) =>
+      !res.error &&
+      (res.status === 401 || res.status === 403) &&
+      !Array.isArray(res.json) &&
+      (res.json?.code === "42501" || /permission denied/i.test(String(res.json?.message ?? "")));
+    const refusal = (res) => `${res.status} ${snippet(res.json?.message || res.json?.code || "refused", 80)}`;
+    const requests = [
+      [`read the create-limit table ${LIMIT_TABLE}`, `GET /rest/v1/${LIMIT_TABLE}?select=bucket`, (token) => readColumn(LIMIT_TABLE, "bucket", token)],
+      [`call the create-limit function ${LIMIT_FUNCTION}`, `POST /rest/v1/rpc/${LIMIT_FUNCTION}`, reserve],
+    ];
+
+    for (const [what, endpoint, request] of requests) {
+      const res = await request(PUBLISHABLE);
+      const pass = refusedByDatabase(res);
+      record(
+        `anon REST cannot ${what}`,
+        `${endpoint} (publishable key)`,
+        res,
+        pass,
+        pass ? refusal(res) : `not a refusal by the database: ${snippet(res.text)}`,
+      );
+    }
+
+    if (SESSION_TOKEN) {
+      const control = await readColumn("grills", ALLOWED_COLUMN, SESSION_TOKEN);
+      const works = !control.error && control.status === 200 && Array.isArray(control.json);
+      record(
+        "signed-in REST reads an allowed column of grills (control)",
+        `GET /rest/v1/grills?select=${ALLOWED_COLUMN} (session token)`,
+        control,
+        works,
+        works ? `200 with ${control.json.length} row(s)` : snippet(control.text),
+      );
+      for (const [what, endpoint, request] of requests) {
+        const res = await request(SESSION_TOKEN);
+        const pass = works && refusedByDatabase(res);
+        record(
+          `signed-in REST cannot ${what}`,
+          `${endpoint} (session token)`,
+          res,
+          pass,
+          pass
+            ? refusal(res)
+            : works
+              ? `not a refusal by the database: ${snippet(res.text)}`
+              : "the control read failed, so this result proves nothing",
+        );
+      }
+    }
   }
 
   let multiGrill = null;
@@ -1253,6 +1419,61 @@ async function main() {
     );
   }
 
+  if (CREATE_LIMIT_CHECK) {
+    // Last, because the address cannot create again for up to one hour after it.
+    let first = null;
+    let refused = null;
+    let made = 0;
+    for (let i = 0; i < 200 && !refused; i++) {
+      const res = await hit("POST", `${BASE}/api/grill`, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          asker: "[EVAL]",
+          question: `[EVAL] create limit ${i + 1} marker=${MARKER}`,
+          context: "[EVAL] live eval. Safe to ignore.",
+        }),
+      });
+      if (res.status === 201) {
+        made++;
+        first ??= res.json;
+      } else {
+        refused = res;
+      }
+    }
+    const seconds = refused?.json?.retry_after_seconds;
+    const shape =
+      refused?.status === 429 &&
+      refused.json?.error === "rate_limited" &&
+      typeof refused.json?.detail === "string" &&
+      refused.json.detail.length > 0 &&
+      Number.isInteger(seconds) &&
+      seconds >= 1 &&
+      seconds <= 3600 &&
+      header(refused, "retry-after") === String(seconds);
+    record(
+      "a caller with no credential is refused at the create limit",
+      "POST /api/grill (until refused)",
+      refused || { status: 0, ms: 0, error: true, text: "" },
+      Boolean(shape),
+      shape
+        ? `429 after ${made} more creates; retry_after_seconds=${seconds}; ${snippet(refused.json.detail, 120)}`
+        : refused
+          ? snippet(refused.text)
+          : `no refusal after ${made} creates`,
+    );
+    const poll = first
+      ? await hit("GET", statusUrl(first.request_id, { r: first.read_token }))
+      : { status: 0, ms: 0, error: true, text: "skipped: no create succeeded before the refusal" };
+    const reads = Boolean(shape) && !poll.error && poll.status === 200 && poll.json?.status === "pending";
+    record(
+      "a caller over the create limit can still poll",
+      "GET /api/status?id=&r= (over the limit)",
+      poll,
+      reads,
+      reads ? "200 pending" : snippet(poll.text),
+    );
+  }
+
   const failed = rows.filter((r) => r.result === "FAIL");
   console.log("| Result | HTTP | ms | Eval | Endpoint | Detail |");
   console.log("| --- | ---: | ---: | --- | --- | --- |");
@@ -1262,6 +1483,13 @@ async function main() {
   }
   console.log("");
   console.log(`${rows.length - failed.length} passed, ${failed.length} failed, ${rows.length} total`);
+  if (!rows.length) {
+    console.error("NOT RUN: 0 checks ran. This is not a pass.");
+    process.exit(2);
+  }
+  if (!SESSION_TOKEN) {
+    console.log("Not run: the signed-in checks on the create-limit table and function. Set EVAL_SESSION_TOKEN to run them.");
+  }
   if (failed.length) {
     console.log("");
     console.log("Failures:");

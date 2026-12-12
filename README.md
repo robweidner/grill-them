@@ -35,7 +35,7 @@ Sign in with Google to open the Clarification Hub at https://grillthem.app/app. 
 | AI Pre-Grill drafting: AI writes the first draft of your questions | Live |
 | Public answer page `/a/<id>?t=<token>`: no sign-in, brand-neutral | Live |
 | MCP server: `ask_for_clarification`, `get_clarification` | Live |
-| Per-recipient webhooks routed through `WEBHOOK_<SLUG>` secrets (for example, a webhook that wakes a Grok bot) | Live |
+| Webhook contacts: an account with a key sends a clarification to the webhook of its own contact (for example, a webhook that wakes a Grok bot) | Live |
 | Please Clarify landing page `/clarify` and the brand funnel comparison `/clarify/stats` | Live |
 | Please Clarify answer page in its own light look, and the sample at `/clarify/sample`. The sample stays in the browser and creates no Clarification. Sample wording lives in `lib/clarify/samples.json`. | Live |
 | Slack in-channel app, Linear auto-handoff, custom domains | Coming next |
@@ -45,21 +45,22 @@ Sign in with Google to open the Clarification Hub at https://grillthem.app/app. 
 ```
 Agent ──MCP──▶ /api/mcp ─┐
 Browser ─────▶ /api/grill ├─▶ Supabase Edge Functions ─▶ Postgres (public.grills, RLS locked)
-Recipient ───▶ /api/answer│                         └─▶ WEBHOOK_<SLUG> secret ─▶ recipient's bot
+Recipient ───▶ /api/answer│                         └─▶ contact webhook ─▶ recipient's bot
 Anyone ──────▶ /api/status┘
 ```
 
 - **Frontend:** Next.js 16 + Tailwind 4 on Vercel. `next.config.ts` rewrites `/api/{grill,answer,status,mcp}` to the Edge Functions.
 - **Supabase Auth:** Google OAuth for askers. The redirect uses the page origin, and the canonical domain is `https://grillthem.app`.
-- **Postgres + locked RLS:** `public.grills` has RLS on and no anon policies. Signed-in askers can read only their own rows (selected columns). All writes go through the Edge Functions with the service role.
+- **Postgres + locked RLS:** `public.grills` has RLS on, and the anonymous role has no grant on it. A signed-in account reads selected columns of the rows where it is the asker or the recipient, through column grants and a policy. All writes go through the Edge Functions with the service role.
 - **4 Edge Functions:** `grill` (create), `answer` (submit), `status` (recipient, asker and public-count views), and `mcp` (Streamable HTTP MCP endpoint).
-- **Webhook routing:** clients cannot send an arbitrary `webhook_url`. A `recipient` label such as `grok` maps to the server-side secret `WEBHOOK_GROK`.
+- **Webhook routing:** clients cannot send an arbitrary `webhook_url`. A caller with a key reaches the webhook of its own contact when the `recipient` label matches that contact. A caller with no credential reaches no webhook, and the result has `webhook_source: "none"`. The `WEBHOOK_<SLUG>` function secrets are a legacy route that only an operator account reaches.
 
 ## Security model
 
 - **Answer tokens** are random, single-use, and stored hashed. They arrive only in the answer link (`?t=`) and are sent as `Authorization: Bearer` on `POST /api/answer`.
 - **Read tokens** are separate from answer tokens. A recipient's link cannot read the answer. Only the asker (read token or Supabase JWT) can.
-- **Webhooks are secret-only.** Destinations live in Edge Function secrets, so the API cannot be used to make requests to arbitrary URLs.
+- **A create call cannot name a webhook address.** A destination is the saved webhook of a contact, or a legacy function secret that only an operator account reaches. A contact webhook must be a public https address, and the connection is pinned to the address that passed the check.
+- **The `grill` function limits creation by the hour.** This item describes the code in this repository, with its default numbers. A caller with no credential gets 30 clarifications in one hour. The count is by address for a caller that comes through the web app. Callers that go straight to the functions address share one count. An account gets 120. The function marks a create for mail when the create can send mail, and an account gets 20 of those. A marked create counts also when no mail goes out. The database counts and reserves each create in one transaction, so creates at the same moment cannot pass a number together. A refused create returns 429 with the time to retry. Reading and answering have no limit. For a caller with no credential, the database stores a keyed hash of the address and never the address. A job that runs every ten minutes deletes the rows that are older than one hour. A late or failed job leaves the rows for longer. The same address gives the same hash while the key stays the same. The job does not delete rows from a backup. See `supabase/README.md` for the secrets, the migration that the limits need, and the owner checks.
 - **The answer page leaks nothing:** `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and brand-neutral OpenGraph metadata that never includes the question. All routes send `X-Content-Type-Options: nosniff`.
 - **The page footer tells recipients:** "This is one quick question. It never asks for passwords, codes, or payment."
 - **Dashboard links** are kept in `localStorage` per user (`grill-them:links:<user id>`), so a shared browser does not show one account's links to another.
@@ -107,6 +108,6 @@ npm install
 npm run dev
 ```
 
-Backend source and migrations are in `supabase/` (see `supabase/README.md`).
+Backend source and migrations are in `supabase/`. `supabase/README.md` holds the secrets, the deploy order and the owner checks.
 
 [`docs/secrets.md`](docs/secrets.md) lists the environment variables and gives an optional Doppler layout for them.
