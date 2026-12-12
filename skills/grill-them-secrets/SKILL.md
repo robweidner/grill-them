@@ -49,6 +49,8 @@ If a value comes into view by accident, stop. Do not repeat it. Tell the person 
    ```
 
    A result with a name that ends in `_`, for example `WEBHOOK_`, is the start of a name. The code completes it with a recipient label.
+
+   The search does not find a name that the code passes in a variable. The three `CREATE_LIMIT_*` names are examples. `docs/secrets.md` lists them.
 3. Compare the two lists. Tell the person about each name that is in one list and not in the other.
 
 Ask the person which Supabase project and which web host they use, and if they want Doppler. Do not guess a project.
@@ -101,15 +103,18 @@ To add a name:
 4. Ask the person to enter the value.
 5. Add the name to the table in `docs/secrets.md` in the same pull request as the code that reads it.
 
+The rotation steps below are for a value that an issuer gives the person. For `FORWARD_SECRET` and `CALLER_HASH_SECRET`, read "Values that you make yourself" in `docs/secrets.md`. That section sends the person to the steps in `supabase/README.md`. The safety rules of this skill apply there too.
+
 To rotate a value:
 
 1. Ask the person to make the new value at its source and to keep the old value active.
-2. Ask the person to find, in the Doppler dashboard, each config that holds its own value for the name.
-3. Ask the person to confirm, for each of those configs, that it holds the credential that they retire. A branch config can hold a different credential for the same name on purpose. Do not tell the person to change a config that they did not confirm.
-4. If a config that will change reaches Supabase, record the digest of the name before the person changes Doppler. This is the baseline.
-5. Ask the person to enter the new value in the confirmed configs only, and to deploy the web app again if the web app gets the name from one of them.
+2. Ask the person to list the candidates. A candidate is a place that holds its own value for the name. It is a config in Doppler, or a place outside Doppler where a person set the name by hand.
+3. Ask the person to give each candidate one state: "migrate", "independent" or "unknown". A candidate with the state "migrate" holds the credential that they retire. An independent candidate holds a different credential for the same name. A branch config can do this on purpose. A candidate is unknown when nobody confirmed which credential it holds. Do not tell the person to change an independent candidate or an unknown candidate.
+4. If a candidate with the state "migrate" reaches Supabase, record the digest of the name before the person changes Doppler. This is the baseline.
+5. Ask the person to enter the new value in the candidates with the state "migrate" only. If the web app gets the name from one of them, ask the person to deploy the web app again.
 6. Do the rotation checks in section 5 of this skill.
-7. Do not tell the person to cancel the old value before those checks give evidence for the new value, or before the person selects the fallback in `docs/secrets.md`.
+7. Before the person cancels the old value, show the full list of candidates with the state of each one. Include the candidates that did not change. Each candidate must be in one of two states. A migrated candidate has the evidence from the rotation checks, or the fallback that the person selected. An independent candidate has the confirmation of the person.
+8. If one candidate is unknown, tell the person to keep the old value active. Do not tell the person to cancel the old value. The fallback in `docs/secrets.md` does not apply to an unknown candidate.
 
 To remove a name, search the code first. If a file reads the name, stop and tell the person. If no file reads it, ask the person to delete it in Doppler.
 
@@ -132,9 +137,10 @@ Check each sync with its own config and its own destination. Do not compare the 
 For a rotation, do these checks too:
 
 1. At Supabase, compare the digest of the name with the baseline that you recorded before the change. A different digest shows that a new value arrived.
-2. If the digest is the same, do not conclude that a config holds the old value. The sync can be late, the sync can have failed, or the config that the sync reads did not change. List the names again after a short time. Then ask the person to look at the sync and at the logs of that config in the Doppler dashboard.
-3. At Vercel there is no digest. A feature that works is not evidence, because the old value still works. Ask the person for evidence that belongs to the new value. For example, the issuer shows that the new key was used after the new deployment.
-4. If the issuer gives no such evidence, tell the person that there is none. The fallback is in `docs/secrets.md`: the person selects the time to cancel the old value, is ready to restore the feature, and uses the feature immediately after.
+2. If the digest is the same, do not conclude that a config holds the old value. More than one cause is possible. For example, the sync is late, the sync failed, or the config that the sync reads did not change. These are examples only. List the names again after a short time. Then ask the person to look at the sync and at the logs of that config in the Doppler dashboard. If the cause stays unknown, tell the person to keep the old value active.
+3. At Vercel there is no digest. A feature that works is not evidence, because the old value still works. Ask the person for evidence that belongs to the new value and to the deployment that they test. For example, the person sends one request to a feature that the new deployment of the web app serves. The person records the time. Then the person finds that request in the issuer's record of the new key.
+4. The functions and the web app can get the same new value. Then use of the new key at the issuer does not show which side used it. Accept the evidence only if the issuer's record matches the request that the person sent to the web app.
+5. If the issuer gives no such evidence, tell the person that there is none. The fallback is in `docs/secrets.md`: the person selects the time to cancel the old value, is ready to restore the feature, and uses the feature immediately after. The fallback replaces this evidence only. It does not replace the check of the candidates.
 
 You can find other names at the destination. The maintainers saw the names below in December 2026. The documentation does not promise them, so do not treat the list as a rule. Tell the person about each name that you cannot explain, and ask who owns it.
 
@@ -142,7 +148,7 @@ You can find other names at the destination. The maintainers saw the names below
 - The `SUPABASE_*` names. Supabase's documentation says that it gives them to each function.
 - Names that were set at the host without Doppler. The sync left them there.
 
-A name at the right place does not show that the value is correct. Ask the person to use the feature that reads the name, on their own deployment.
+A name at the right place does not show that the value is correct. Ask the person to use the feature that reads the name, on their own deployment. If the feature fails, do not conclude that the value is wrong. A wrong value is one possible cause. Tell the person what you saw. Then look for the cause.
 
 ## 6. Report
 

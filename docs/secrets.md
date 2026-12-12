@@ -20,16 +20,22 @@ This page holds names only. Do not put a value in this repository, in an issue o
 | Name | Read by | Kind | Recommended config | Use |
 | --- | --- | --- | --- | --- |
 | `BASE_URL` | Functions | public | `prd_supabase` | The address of your web app. The functions use it to build answer links. Set it for your own deployment. If it is not set, the functions use the address in the code. |
+| `CALLER_HASH_SECRET` | Functions | secret | `prd_supabase` | Required. The functions use it as the key for the hash of a caller address in the limits on creation. Without it, each create returns an error that names this secret. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
+| `FORWARD_SECRET_PREVIOUS` | Functions | secret | `prd_supabase` | Set it only while you change `FORWARD_SECRET`. It holds the old value. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
+| `CREATE_LIMIT_ANONYMOUS`, `CREATE_LIMIT_ACCOUNT`, `CREATE_LIMIT_EMAIL` | Functions | public | `prd_supabase` | Optional. They are the three numbers for the limits on creation. The code has a default for each. |
 | `MCP_API_KEY` | Functions | secret | `prd_supabase` | Optional. When it is set, the `mcp` function refuses a tool call that does not send this key. |
 | `RESEND_API_KEY` | Functions | secret | `prd_supabase` | Optional. Without it, the functions send no email. |
 | `RESEND_FROM` | Functions | public | `prd_supabase` | Optional. The sender address for email. Set it to an address on your own domain. |
 | `GRILL_WEBHOOK_KEY` | Functions | secret | `prd_supabase` | Optional. The functions send it as `Authorization: Bearer` to a `WEBHOOK_<SLUG>` address that has no key of its own. |
 | `WEBHOOK_KEY_<SLUG>` | Functions | secret | `prd_supabase` | Optional. The key for one `WEBHOOK_<SLUG>` address. It replaces `GRILL_WEBHOOK_KEY` for that recipient. |
+| `FORWARD_SECRET` | Functions and web app | secret | `prd` | The web app and the `mcp` function sign the caller address with it. The `grill` function checks the signature. Both sides need the same value. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 | `WEBHOOK_<SLUG>` | Functions and web app | secret | `prd` | Optional. The webhook address for one recipient label. The functions send the clarification there. The web app only checks that the name is set. |
 | `LEGACY_WEBHOOK_USER_IDS` | Functions and web app | private | `prd` | You need it only with `WEBHOOK_<SLUG>`. It is a comma-separated list of the auth user ids that own the `WEBHOOK_<SLUG>` addresses. Both sides need the same value. |
 | `AI_GATEWAY_API_KEY` | Functions and web app | secret | `prd` | Optional. The key for AI drafting and for suggested options. Without it, those features are off. |
 | `AI_GATEWAY_MODEL` | Functions and web app | public | `prd` | Optional. The model id. The code has a default. |
+| `GRILL_THEM_FUNCTIONS_URL` | Web app | public | `prd_vercel` | The address of your functions. Set it for your own deployment. If it is not set, the web app uses the address in the code. |
 | `CLARIFY_REDIRECT_ORIGIN` | Web app | public | `prd_vercel` | Optional. The redirect switch that `README.md` describes. |
+| `CALLER_ADDRESS_HEADER` | Web app | public | None on Vercel | You need it only on a web host that is not Vercel. Set it at that host. On Vercel the web app ignores it. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 
 `lib/cloud/email.ts` also reads the two `RESEND_*` names, but no web app route uses that file.
 
@@ -48,6 +54,7 @@ Do not put these names in Doppler. A platform or the framework sets them.
 | `SUPABASE_URL` | Web app | public | The Supabase integration for Vercel. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Web app | secret | See the note below. |
 | `NODE_ENV` | Web app | public | Next.js sets it. Do not set it yourself. |
+| `VERCEL` | Web app | public | Vercel sets it. Never set it on a different host. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 
 Notes:
 
@@ -152,27 +159,42 @@ Do not enter a value with the Doppler CLI. `doppler secrets set` reads the value
 
 ## Rotate a value
 
-Do not cancel the old value before step 8. A config that still holds the old value stops working when you cancel it.
+These steps are for a value that an issuer gives you, for example an API key. For `FORWARD_SECRET` and `CALLER_HASH_SECRET`, read [Values that you make yourself](#values-that-you-make-yourself).
+
+Do not cancel the old value before step 9. A place that still holds the old value stops working when you cancel it.
 
 1. Make the new value at its source. Keep the old value active.
-2. In the Doppler dashboard, find each config that holds its own value for the name. Look in `prd`, in the two branch configs, and in `dev` and `stg`. A change in `prd` reaches a branch config only when the branch config has no value of its own. Doppler's page on [comparing secrets](https://docs.doppler.com/docs/comparing-secrets) says that a row with an inherited value shows the source config.
-3. For each config with its own value, confirm that the value is the credential that you retire. A branch config can hold a different credential for the same name on purpose. A person who can view the values in Doppler confirms this. Do not change a config that this person did not confirm.
-4. If a config that you will change reaches Supabase, record the digest of the name at Supabase now. This is the baseline. Take it before you change Doppler.
-5. Enter the new value in each confirmed config. Leave the other configs as they are.
-6. If the web app gets the name from a config that you changed, deploy the web app again.
+2. List the candidates. A candidate is a place that holds its own value for the name.
+   - In the Doppler dashboard, look in `prd`, in the two branch configs, and in `dev` and `stg`. A change in `prd` reaches a branch config only when the branch config has no value of its own. Doppler's page on [comparing secrets](https://docs.doppler.com/docs/comparing-secrets) says that a row with an inherited value shows the source config.
+   - Add each place outside Doppler where a person set the name by hand. Examples are a different Vercel environment and a second Supabase project.
+3. A person who can view the values gives each candidate one of three states:
+   - The state is "migrate" when the candidate holds the credential that you retire.
+   - The state is "independent" when the candidate holds a different credential for the same name. A branch config can do this on purpose. Do not change this candidate.
+   - The state is "unknown" when nobody confirmed which credential the candidate holds. Do not change this candidate until a person finds its state.
+4. If a candidate with the state "migrate" reaches Supabase, record the digest of the name at Supabase now. This is the baseline. Take it before you change Doppler.
+5. Enter the new value in each candidate with the state "migrate". Leave the other candidates as they are.
+6. If the web app gets the name from a candidate that you changed, deploy the web app again.
 7. Get evidence that each destination that you changed holds the new value:
    - At Supabase, compare the digest with the baseline. A different digest shows that a new value arrived. If the digest is the same, read [If the digest did not change](#if-the-digest-did-not-change).
-   - At Vercel there is no digest. A feature that works is not evidence, because the old value still works. Use evidence that belongs to the new value. For example, the issuer shows that the new key was used after the new deployment.
+   - At Vercel there is no digest. A feature that works is not evidence, because the old value still works. Use evidence that belongs to the new value and to the deployment that you test. For example, send one request to a feature that the new deployment of the web app serves. Record the time. Then find that request in the issuer's record of the new key.
+   - The functions and the web app can get the same new value. Then use of the new key at the issuer does not show which side used it. Test a feature that the web app serves without the functions. Use the evidence only if the issuer's record matches your request to the web app.
    - If the issuer gives no such evidence, read [If the issuer shows no use of the new value](#if-the-issuer-shows-no-use-of-the-new-value).
-8. Cancel the old value at its source. Then use the features that read the name, on each side. A config that you did not change can still hold the old value.
+8. Look at the full list of candidates from step 2 before you cancel the old value. Do not look only at the candidates that you changed. Cancel only when each candidate is in one of these two states:
+   - The candidate is migrated. It holds the new value. If it reaches a destination, one of two things is true. You have the evidence from step 7 for that destination, or the person selected the fallback for it. A candidate that reaches no destination, for example `dev`, is migrated when the person entered the new value there.
+   - The candidate is independent. The person confirmed that it holds a different credential.
+
+   If one candidate is unknown, keep the old value active. A person finds out which credential that candidate holds. If nobody can find out, the person decides: enter the new value there, or keep the old value active.
+9. Cancel the old value at its source. Then use the features that read the name, on each side.
 
 ### If the digest did not change
 
-A digest that is the same as the baseline has three possible causes. Do not cancel the old value until you know the cause.
+A digest that is the same as the baseline can have more than one cause. Do not cancel the old value until you know the cause. These are examples. The list is not complete.
 
 - The sync is late. Wait, then list the names again.
 - The sync failed. Look at the sync in the Doppler dashboard.
 - The config that the sync reads did not change. Look at the logs of that config in Doppler. A branch config with its own value does not get a change from `prd`.
+
+If none of these examples explains the digest, keep the old value active and continue to look for the cause.
 
 ### If the issuer shows no use of the new value
 
@@ -181,9 +203,23 @@ Some issuers do not show which key was used. Then you have no evidence that belo
 Use this fallback:
 
 1. A person selects the time to cancel the old value. Select a time when that person can watch the feature.
-2. Before that time, make sure that you can restore the feature. To restore, you make one more new value at the source, enter it in each confirmed config and deploy the web app again.
+2. Before that time, make sure that you can restore the feature. To restore, you make one more new value at the source, enter it in each candidate that you changed and deploy the web app again.
 3. Cancel the old value at the selected time. Use the feature immediately.
-4. If the feature fails, restore it.
+4. If the feature fails, restore it first. Then find the cause. The failure can have a different cause.
+
+The fallback replaces the evidence of step 7 only. It does not replace step 8. Do not use it while a candidate is unknown.
+
+### Values that you make yourself
+
+`FORWARD_SECRET` and `CALLER_HASH_SECRET` have no issuer. You make each value yourself. To change one of them, follow the steps in [`supabase/README.md`](../supabase/README.md#limits-on-creation). That file also says what each change does to the limits on creation.
+
+These points apply when you follow those steps with the layout on this page:
+
+- A function secret is a name in `prd_supabase` or in `prd`. A variable in the web app's environment is a name in `prd_vercel` or in `prd`.
+- `FORWARD_SECRET` is in `prd`, so one change goes to the two destinations. Enter `FORWARD_SECRET_PREVIOUS` in `prd_supabase` first. Check that this name is at Supabase. Then change `FORWARD_SECRET`.
+- Before the change, list the candidates as in step 2 of [Rotate a value](#rotate-a-value). A branch config with its own value does not get a change from `prd`.
+- When the steps tell you to remove `FORWARD_SECRET_PREVIOUS`, delete it in `prd_supabase`. Then check that the name is gone at Supabase.
+- A person enters and removes each value in the Doppler dashboard.
 
 ## Remove a name
 
@@ -204,7 +240,7 @@ Check each sync with its own config and its own destination. The table in [Befor
 
 - At Supabase, `supabase secrets list` prints each name with a digest. Compare the names with the list from `prd_supabase`. A digest changes when the value changes.
 - At Vercel, the project settings list the variable names for each environment. Compare the names with the list from `prd_vercel`. A name in that list shows that the variable is there. It does not show which value the variable holds. Do not run `vercel env pull`. It writes the values to a file.
-- Then use the feature that reads the name, on your own deployment. A feature that fails shows that a value is wrong. During a rotation, a feature that works does not show which value the host holds. See [Rotate a value](#rotate-a-value).
+- Then use the feature that reads the name, on your own deployment. A feature that fails tells you to look for the cause. A wrong value is one possible cause. Other causes are possible, for example a deployment that is not new or a fault at the service that gives the key. During a rotation, a feature that works does not show which value the host holds. See [Rotate a value](#rotate-a-value).
 
 Do not run `doppler secrets` without `--only-names`. Do not run `doppler secrets download`. Both print values.
 
