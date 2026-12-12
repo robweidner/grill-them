@@ -465,7 +465,7 @@ function GrillLanding() {
 
       <footer className="relative z-10 border-t border-white/5">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 py-8 text-sm text-white/45 sm:flex-row sm:px-8">
-          <p>Open-core asynchronous agentic clarification (MIT) · Originally launched at Supabase Builder Day Austin</p>
+          <p>Open-core asynchronous agentic clarification (MIT)</p>
           <div className="flex shrink-0 items-center gap-5">
             <a href="/clarify" className="transition hover:text-white">Please Clarify (hosted)</a>
             <a href="/app" className="transition hover:text-white">App</a>

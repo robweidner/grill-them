@@ -13,8 +13,6 @@ This repository holds two products.
 
 The same page also serves Please Clarify at `/?brand=clarify` and on a `pleaseclarify.*` domain. Set `CLARIFY_CANONICAL_HOST` to the exact Please Clarify production hostname to use it for canonical and social URLs. Otherwise these point to `https://grillthem.app/clarify` and its social card. The Please Clarify page does not name Grill Them, except in one small footer link.
 
-Grill Them launched at Supabase Builder Day Austin on December 10, 2026.
-
 ## 10-second demo
 
 1. Open https://grillthem.app
@@ -96,7 +94,7 @@ Tools: `ask_for_clarification` (returns an answer link and a read token) and `ge
 | `GET /api/status?id=<id>&r=<read_token>` | Asker view: `{ status, answer, answered_by, answered_at }` |
 | `POST /api/answer` (Bearer answer token) `{ request_id, answer, answered_by }` | `{ ok: true }` |
 
-## Hackathon scope notes
+## Scope notes
 
 - Grills expire after 24 hours. The dashboard shows a pending grill past `expires_at` as **Expired**.
 - Answer delivery back to an agent uses polling (`get_clarification`) or the recipient's webhook. There is no push to the asker's agent yet.
