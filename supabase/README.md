@@ -157,6 +157,8 @@ The test for the migration of the limits needs `psql` and a PostgreSQL server on
 PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=postgres scripts/test-create-reservations.sh
 ```
 
+A server in a container is on this machine for the script only when the container shares the network of the host, for example with `docker run --network host`. With a published port, the server reports the address of the container, and the script refuses it.
+
 The test for the web app's part of the limits needs no network. `npm run check` runs it:
 
 ```bash
