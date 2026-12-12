@@ -15,21 +15,33 @@ const HINT = "Tap an answer, or write your own.";
 
 // What the client has entered for one question. `own` is the "In your own words" text and counts only
 // while Other is picked. `note` is the optional note next to a listed answer.
-type Draft = { picked: string[]; other: boolean; own: string; note: string; noteOpen: boolean };
+export type Draft = { picked: string[]; other: boolean; own: string; note: string; noteOpen: boolean };
 const EMPTY: Draft = { picked: [], other: false, own: "", note: "", noteOpen: false };
 
-function toEntry(q: QuestionSpec, d: Draft): AnswerEntry {
+// The note shows next to listed answers, so it counts unless the client is writing a single own answer.
+function ownAndNote(q: QuestionSpec, d: Draft) {
   const ownAnswer = d.other || q.options.length === 0;
-  const text = (ownAnswer ? d.own : d.note).trim();
+  const own = ownAnswer ? d.own.trim() : "";
+  const note = ownAnswer && !q.multiSelect ? "" : d.note.trim();
+  return { ownAnswer, own, note };
+}
+
+// An answer is a listed choice or the client's own words. The optional note alone is not an answer.
+export function isAnswered(q: QuestionSpec, d: Draft) {
+  const { ownAnswer, own } = ownAndNote(q, d);
+  return (!(ownAnswer && !q.multiSelect) && d.picked.length > 0) || own.length > 0;
+}
+
+export function toEntry(q: QuestionSpec, d: Draft): AnswerEntry {
+  const { ownAnswer, own, note } = ownAndNote(q, d);
+  const text = [own, note].filter(Boolean).join("\n\n");
   const selected = ownAnswer && !q.multiSelect ? [] : d.picked;
   return { selected, ...(text ? { otherText: text } : {}) };
 }
 
-function toSettled(q: QuestionSpec, d: Draft, withPrompt: boolean): SettledEntry {
-  const ownAnswer = d.other || q.options.length === 0;
-  const own = d.own.trim();
+export function toSettled(q: QuestionSpec, d: Draft, withPrompt: boolean): SettledEntry {
+  const { ownAnswer, own, note } = ownAndNote(q, d);
   const answer = ownAnswer ? (q.multiSelect ? [...d.picked, own].filter(Boolean).join(", ") : own) : d.picked.join(", ");
-  const note = ownAnswer ? "" : d.note.trim();
   return { ...(withPrompt ? { prompt: q.prompt } : {}), answer, ...(note ? { note } : {}) };
 }
 
@@ -107,7 +119,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
   // Several: "Add a note" opens it.
   const showNote = withNote && hasOptions && !(draft.other && !q.multiSelect) && (!several || draft.noteOpen);
 
-  const answered = (i: number) => hasAnswer(toEntry(questions[i], drafts[questions[i].id] ?? EMPTY));
+  const answered = (i: number) => isAnswered(questions[i], drafts[questions[i].id] ?? EMPTY);
   const ready = answered(index);
   const allReady = questions.every((_, i) => answered(i));
 

@@ -6,6 +6,8 @@ import {
   SAMPLES, SAMPLE_COOKIE, assignSample, clientWorkSampleId, nextSampleId, readSampleCookie, sampleCookie, sampleMeta,
 } from "@/lib/clarify/samples";
 import { createElement } from "react";
+import type { QuestionSpec } from "@/lib/core/types";
+import { isAnswered, toEntry, toSettled, type Draft } from "@/components/clarify/QuestionForm";
 import { renderToStaticMarkup } from "react-dom/server";
 import ClarifyLanding, { landingSamples } from "@/components/ClarifyLanding";
 import raw from "@/lib/clarify/samples.json";
@@ -150,5 +152,33 @@ describe("landing footer link to Grill Them", () => {
   });
   it("stays / on grillthem.app/clarify", () => {
     assert.equal(href(false), "/");
+  });
+});
+
+describe("answer card fields", () => {
+  const listed = (multiSelect: boolean): QuestionSpec => ({ id: "q", header: "Q", prompt: "Which?", multiSelect, options: [{ label: "A" }, { label: "B" }], allowOther: true });
+  const draft = (d: Partial<Draft>): Draft => ({ picked: [], other: false, own: "", note: "", noteOpen: false, ...d });
+
+  it("does not count the optional note alone as an answer", () => {
+    for (const multi of [false, true]) {
+      assert.equal(isAnswered(listed(multi), draft({ note: "call me first" })), false);
+      assert.equal(isAnswered(listed(multi), draft({ picked: ["A"], note: "call me first" })), true);
+    }
+    assert.equal(isAnswered(listed(false), draft({ other: true })), false);
+    assert.equal(isAnswered(listed(false), draft({ other: true, own: "C" })), true);
+  });
+
+  it("keeps the note when a multi-select answer also has Other", () => {
+    const q = listed(true);
+    const d = draft({ picked: ["A"], other: true, own: "C", note: "call me first" });
+    assert.deepEqual(toEntry(q, d), { selected: ["A"], otherText: "C\n\ncall me first" });
+    assert.deepEqual(toSettled(q, d, false), { answer: "A, C", note: "call me first" });
+  });
+
+  it("drops the hidden note while a single-select answer is the client's own words", () => {
+    const q = listed(false);
+    const d = draft({ other: true, own: "C", note: "typed before Other" });
+    assert.deepEqual(toEntry(q, d), { selected: [], otherText: "C" });
+    assert.deepEqual(toSettled(q, d, false), { answer: "C" });
   });
 });
