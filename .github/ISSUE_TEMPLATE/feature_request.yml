@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest a change or an addition.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Do not paste keys, tokens or answer links.** Replace each one with `<redacted>`."
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can you not do today? Say if you are the asker or the recipient.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What do you want to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What else did you try or consider?
+    validations:
+      required: false

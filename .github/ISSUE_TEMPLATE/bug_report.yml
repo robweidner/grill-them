@@ -1,0 +1,55 @@
+name: Bug report
+description: Report something that does not work as the documentation says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Do not paste keys, tokens or answer links.** Replace each one with `<redacted>`."
+  - type: dropdown
+    id: install-path
+    attributes:
+      label: Install path
+      description: How do you run Grill Them?
+      options:
+        - Hosted MCP
+        - Self-host
+        - Skill
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      description: Which client did you use? If you choose Other, name the client in the steps.
+      options:
+        - Claude Code
+        - Codex
+        - Grok
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List each step in order. Include the commands you ran.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: What happened? Include the error text, with secrets removed.
+    validations:
+      required: true
