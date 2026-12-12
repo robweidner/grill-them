@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BRANDS, isClarifyHost } from "@/lib/cloud/brand";
 import { GRILL_ORIGIN } from "@/lib/cloud/domains";
-import { CLIENT_WORK_FALLBACK, clientWorkSampleId, isSampleId, rememberSample, sampleById } from "@/lib/clarify/samples";
+import { CLIENT_WORK_FALLBACK, SAMPLE_PARAM, clientWorkSampleId, isSampleId, rememberSample, sampleById } from "@/lib/clarify/samples";
 import SignInButton from "@/components/SignInButton";
 import AnsweredCounter from "@/components/AnsweredCounter";
 
@@ -178,7 +178,11 @@ function Trail({ steps, tone }: { steps: string[]; tone: "before" | "after" }) {
 
 export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK, clarifyHost = false }: { sample?: string; clarifyHost?: boolean }) {
   const [shareStatus, setShareStatus] = useState("");
-  const { hero: heroSample, professionals } = landingSamples(isSampleId(sample) ? sample : CLIENT_WORK_FALLBACK);
+  const shown = isSampleId(sample) ? sample : CLIENT_WORK_FALLBACK;
+  const { hero: heroSample, professionals } = landingSamples(shown);
+  // The link carries the card's sample, so the sample page shows the same question even when the visitor
+  // follows it before the cookie below is saved.
+  const sampleHref = `${SAMPLE_PATH}?${SAMPLE_PARAM}=${encodeURIComponent(shown)}`;
   // A new visitor keeps this sample on later visits. The server drew it, so nothing changes on screen.
   useEffect(() => rememberSample(sample), [sample]);
   // The headline is one H1 in two sentences. The second sentence starts its own line. Only the
@@ -228,7 +232,7 @@ export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK, clarifyH
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-walnut">{subhead}</p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <a href={SAMPLE_PATH} className={sampleLink}>{tryLabel}</a>
+              <a href={sampleHref} className={sampleLink}>{tryLabel}</a>
               <AnsweredCounter theme="light" label="questions answered" />
             </div>
             <p className="mt-4 text-sm text-walnut">No sign-in to try. You answer one sample question, the way your client would.</p>
@@ -320,7 +324,7 @@ export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK, clarifyH
             </h2>
             <p className="mx-auto mt-4 max-w-md text-lg text-walnut">See it from your client&apos;s side first. One sample question, no sign-in.</p>
             <div className="mt-8 flex flex-wrap items-start justify-center gap-3">
-              <a href={SAMPLE_PATH} className={sampleLink}>{tryLabel}</a>
+              <a href={sampleHref} className={sampleLink}>{tryLabel}</a>
               <span data-signin><SignInButton variant="hero" theme="light" label="Sign in to ask your own" /></span>
             </div>
           </div>

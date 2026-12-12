@@ -12,7 +12,7 @@ const labels: Record<BrandEvent, string> = {
 const variants: BrandVariant[] = ["grill-them", "please-clarify"];
 // Events that something sends today. The others have no sender yet, so a zero there means "not measured",
 // not "nobody converted". Add an event here when you wire it up.
-const tracked: BrandEvent[] = ["page_view", "try_it_start", "signup"];
+const tracked: BrandEvent[] = ["page_view", "try_it_start", "try_it_complete", "signup", "post_answer_signup"];
 
 export default function FunnelReadout() {
   const [rows, setRows] = useState<Row[]>([]);

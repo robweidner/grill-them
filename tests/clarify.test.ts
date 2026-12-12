@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { answerBrand, hasYourAnswer, senderLine, senderName, thankYou } from "@/lib/clarify/answer";
 import {
-  SAMPLES, SAMPLE_COOKIE, assignSample, clientWorkSampleId, nextSampleId, readSampleCookie, sampleCookie, sampleMeta,
+  SAMPLES, SAMPLE_COOKIE, SAMPLE_PARAM, assignSample, clientWorkSampleId, nextSampleId, readSampleCookie, sampleById,
+  sampleCookie, sampleForPage, sampleMeta,
 } from "@/lib/clarify/samples";
 import { createElement } from "react";
 import type { QuestionSpec } from "@/lib/core/types";
-import { isAnswered, toEntry, toSettled, type Draft } from "@/components/clarify/QuestionForm";
+import QuestionForm, { isAnswered, toEntry, toSettled, type Draft } from "@/components/clarify/QuestionForm";
 import { renderToStaticMarkup } from "react-dom/server";
 import ClarifyLanding, { landingSamples } from "@/components/ClarifyLanding";
 import raw from "@/lib/clarify/samples.json";
@@ -180,5 +181,55 @@ describe("answer card fields", () => {
     const d = draft({ other: true, own: "C", note: "typed before Other" });
     assert.deepEqual(toEntry(q, d), { selected: [], otherText: "C" });
     assert.deepEqual(toSettled(q, d, false), { answer: "C" });
+  });
+});
+
+describe("sample link from the landing card", () => {
+  // The browser has not saved the cookie yet: the sample page sees no cookie, and a fresh draw would pick
+  // another sample. The page must still show the card's question.
+  it("opens the sample the card showed, before the cookie is saved", () => {
+    for (const s of SAMPLES) {
+      const html = renderToStaticMarkup(createElement(ClarifyLanding, { sample: s.id }));
+      const hrefs = [...html.matchAll(/<a href="(\/clarify\/sample[^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
+      assert.equal(hrefs.length, 2, s.id);
+      assert.ok(html.includes(s.question), `card shows ${s.id}`);
+      for (const href of hrefs) {
+        const requested = new URL(href, "https://pleaseclarify.com").searchParams.get(SAMPLE_PARAM);
+        const other = SAMPLES.findIndex((x) => x.id !== s.id);
+        const onPage = sampleForPage(requested, undefined, () => (other + 0.5) / SAMPLES.length);
+        assert.equal(sampleById(onPage).question, s.question, `${s.id} via ${href}`);
+      }
+    }
+  });
+
+  it("accepts only an id from samples.json on the link", () => {
+    for (const bad of ["nope", "../counters", "COUNTERS", "", ["permit"], 1, null, undefined]) {
+      assert.equal(sampleForPage(bad, undefined, () => 0), SAMPLES[0].id, String(bad));
+      assert.equal(sampleForPage(bad, "logo", () => 0), "logo", String(bad));
+    }
+  });
+});
+
+describe("sample cookie with bad encoding", () => {
+  it("counts as no cookie and gives a fresh sample", () => {
+    for (const raw of ["%E0%A4%A", "%", "%zz"]) {
+      const header = `a=1; ${SAMPLE_COOKIE}=${raw}`;
+      assert.doesNotThrow(() => readSampleCookie(header), raw);
+      assert.equal(readSampleCookie(header), undefined, raw);
+      assert.equal(assignSample(readSampleCookie(header), () => 0), SAMPLES[0].id, raw);
+    }
+  });
+});
+
+describe("Other… follows allowOther", () => {
+  const form = (allowOther: boolean) => renderToStaticMarkup(createElement(QuestionForm, {
+    sender: "Sam", questions: [{ id: "q", header: "Q", prompt: "Which?", multiSelect: false, options: [{ label: "A" }, { label: "B" }], allowOther }],
+    withNote: true, onSubmit: () => {},
+  }));
+  it("shows Other… when allowOther is true", () => assert.ok(form(true).includes("Other…")));
+  it("leaves Other… out when allowOther is false", () => {
+    const html = form(false);
+    assert.ok(!html.includes("Other…"));
+    assert.ok(html.includes(">A<") && html.includes(">B<"));
   });
 });

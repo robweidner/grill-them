@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import ClarifySample from "@/components/clarify/ClarifySample";
 import { assignedSample } from "@/lib/clarify/assigned";
+import { SAMPLE_PARAM } from "@/lib/clarify/samples";
 import { clarifyMetadataFor, clarifyViewport } from "../metadata";
 
 export const viewport = clarifyViewport;
@@ -18,6 +19,6 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function Sample() {
-  return <ClarifySample assigned={await assignedSample()} />;
+export default async function Sample({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  return <ClarifySample assigned={await assignedSample((await searchParams)[SAMPLE_PARAM])} />;
 }

@@ -216,7 +216,7 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
                 onClick={() => pick(o.label)}
               />
             ))}
-            <Option on={draft.other} label={OTHER} other disabled={sending} onClick={pickOther} />
+            {q.allowOther && <Option on={draft.other} label={OTHER} other disabled={sending} onClick={pickOther} />}
           </div>
         )}
 

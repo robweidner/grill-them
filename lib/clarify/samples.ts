@@ -52,8 +52,22 @@ export function clientWorkSampleId(assigned: string): string {
 
 export function readSampleCookie(cookieHeader: string | null | undefined): string | undefined {
   const match = (cookieHeader ?? "").match(new RegExp(`(?:^|;\\s*)${SAMPLE_COOKIE}=([^;]*)`));
-  const value = match ? decodeURIComponent(match[1]) : undefined;
+  let value: string | undefined;
+  try {
+    value = match ? decodeURIComponent(match[1]) : undefined;
+  } catch {
+    // Malformed percent encoding: treat the cookie as absent, so the visitor gets a fresh sample.
+    return undefined;
+  }
   return isSampleId(value) ? value : undefined;
+}
+
+// The sample page's question. The landing page link carries the sample its card showed, so the page
+// matches the card even before the browser has saved the cookie. Only an id from samples.json counts;
+// anything else falls back to the cookie or a fresh sample.
+export const SAMPLE_PARAM = "s";
+export function sampleForPage(requested: unknown, cookieValue: string | null | undefined, random: () => number = Math.random): string {
+  return isSampleId(requested) ? requested : assignSample(cookieValue, random);
 }
 
 export function sampleCookie(id: string, secure: boolean): string {

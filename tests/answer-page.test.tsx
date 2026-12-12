@@ -172,7 +172,7 @@ describe("Please Clarify landing page", () => {
     for (const s of SAMPLES) {
       const html = renderToStaticMarkup(<ClarifyLanding sample={s.id} />);
       assert.ok(html.includes(`Settled: ${s.landingSettled}.`), s.id);
-      assert.ok(html.includes(`href="/clarify/sample"`), s.id);
+      assert.ok(html.includes(`href="/clarify/sample?s=${s.id}"`), s.id);
       assert.doesNotMatch(html, /Rob&#x27;s AI|Christmas/);
     }
   });
