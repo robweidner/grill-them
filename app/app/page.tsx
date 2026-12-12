@@ -220,7 +220,7 @@ function Hub({ user, sb }: { user: User; sb: Sb }) {
       if (context) body.context = context;
       if (f.buddyId || buddy) body.buddy_id = f.buddyId ?? buddy?.id;
       if (f.parent) body.parent_grill_id = f.parent.id; // makes the follow-up part of that grill's thread
-      // Asked from pleaseclarify.*: the server builds the answer link and email link on the Please Clarify domain.
+      // Asked from pleaseclarify.*: the clarification records the Please Clarify brand. Its answer link stays on grillthem.app for now.
       if (isClarifyHost(window.location.host)) body.brand_variant = "please-clarify";
       const r = await fetch("/api/grill", {
         method: "POST",
