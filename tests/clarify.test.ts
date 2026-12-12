@@ -5,7 +5,9 @@ import { answerBrand, hasYourAnswer, senderLine, senderName, thankYou } from "@/
 import {
   SAMPLES, SAMPLE_COOKIE, assignSample, clientWorkSampleId, nextSampleId, readSampleCookie, sampleCookie, sampleMeta,
 } from "@/lib/clarify/samples";
-import { landingSamples } from "@/components/ClarifyLanding";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ClarifyLanding, { landingSamples } from "@/components/ClarifyLanding";
 import raw from "@/lib/clarify/samples.json";
 
 describe("brand of a real answer link", () => {
@@ -133,5 +135,20 @@ describe("landing page cards", () => {
 
   it("keep the Also at home card as it is", () => {
     for (const s of SAMPLES) assert.equal(landingSamples(s.id).family.question, "Mom's birthday dinner. Which night works?");
+  });
+});
+
+describe("landing footer link to Grill Them", () => {
+  const href = (clarifyHost: boolean) => {
+    const html = renderToStaticMarkup(createElement(ClarifyLanding, { sample: "counters", clarifyHost }));
+    const link = html.match(/<a href="([^"]*)"[^>]*>← Open-source developer core: Grill Them<\/a>/);
+    assert.ok(link, "footer link is on the page with its words unchanged");
+    return link[1];
+  };
+  it("goes to https://grillthem.app/ on a pleaseclarify host, where / is this page", () => {
+    assert.equal(href(true), "https://grillthem.app/");
+  });
+  it("stays / on grillthem.app/clarify", () => {
+    assert.equal(href(false), "/");
   });
 });

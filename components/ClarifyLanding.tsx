@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BRANDS, isClarifyHost } from "@/lib/cloud/brand";
+import { GRILL_ORIGIN } from "@/lib/cloud/domains";
 import { CLIENT_WORK_FALLBACK, clientWorkSampleId, isSampleId, rememberSample, sampleById } from "@/lib/clarify/samples";
 import SignInButton from "@/components/SignInButton";
 import AnsweredCounter from "@/components/AnsweredCounter";
@@ -175,7 +176,7 @@ function Trail({ steps, tone }: { steps: string[]; tone: "before" | "after" }) {
   );
 }
 
-export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK }: { sample?: string }) {
+export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK, clarifyHost = false }: { sample?: string; clarifyHost?: boolean }) {
   const [shareStatus, setShareStatus] = useState("");
   const { hero: heroSample, professionals } = landingSamples(isSampleId(sample) ? sample : CLIENT_WORK_FALLBACK);
   // A new visitor keeps this sample on later visits. The server drew it, so nothing changes on screen.
@@ -327,10 +328,8 @@ export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK }: { samp
 
         <footer className="flex flex-col items-start justify-between gap-3 border-t border-hairline py-7 text-sm text-walnut sm:flex-row sm:items-center">
           <p>{brand.name} · A polite way to ask</p>
-          {/* On pleaseclarify.* the open-source core lives on another domain. */}
-          <a href="/" className="text-xs underline-offset-4 hover:underline" onClick={(event) => {
-            if (isClarifyHost(window.location.host)) event.currentTarget.href = "https://grillthem.app/";
-          }}>← Open-source developer core: Grill Them</a>
+          {/* On pleaseclarify.* the open-source core lives on another domain, and / is this page. */}
+          <a href={clarifyHost ? `${GRILL_ORIGIN}/` : "/"} className="text-xs underline-offset-4 hover:underline">← Open-source developer core: Grill Them</a>
         </footer>
       </div>
     </main>
