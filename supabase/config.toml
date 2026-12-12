@@ -1,5 +1,9 @@
 project_id = "grill-them"
 
+[db]
+# The deployed project runs Postgres 17. The local database must match it for the schema comparison.
+major_version = 17
+
 [functions.grill]
 verify_jwt = false
 

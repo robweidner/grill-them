@@ -5,7 +5,18 @@ import {
   slugifyBuddy,
 } from "../_shared/schema.ts";
 import { suggestOptionsWithAI } from "../_shared/ai.ts";
-import { background, identify, notify, rows, UUID } from "../_shared/backend.ts";
+import {
+  addressBucket,
+  background,
+  callerAddress,
+  callerHash,
+  hourlyLimit,
+  identify,
+  notify,
+  reserveCreate,
+  rows,
+  UUID,
+} from "../_shared/backend.ts";
 import { postBuddyWebhook } from "../_shared/webhook.ts";
 // POST /api/grill : create a clarifying question, return a single-use answer token.
 const CORS = {
@@ -27,6 +38,16 @@ const sha256hex = async (s: string) =>
     .map((x) => x.toString(16).padStart(2, "0")).join("");
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : null);
+
+// A refused create says why and when to retry.
+const tooMany = (reason: string, seconds: number, advice = "") => {
+  const minutes = Math.ceil(seconds / 60);
+  const detail = `${reason} Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}${advice}.`;
+  return new Response(JSON.stringify({ error: "rate_limited", detail, retry_after_seconds: seconds }), {
+    status: 429,
+    headers: { ...CORS, "Content-Type": "application/json", "Retry-After": String(seconds) },
+  });
+};
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -89,6 +110,12 @@ Deno.serve(async (req) => {
       detail: "asker and question required; limits: asker 200, question 2000, context 4000",
     }, 400);
   }
+  if (!Deno.env.get("CALLER_HASH_SECRET")) {
+    return json({
+      error: "server_misconfigured",
+      detail: "The CALLER_HASH_SECRET function secret is not set. The operator must set it.",
+    }, 500);
+  }
   const identity = demo ? { id: null, apiKey: false } : await identify(req);
   const asker_user_id = identity.id ?? null;
   // recipient_email sends mail and writes to another account's inbox, so it needs an accountable caller.
@@ -132,6 +159,67 @@ Deno.serve(async (req) => {
   const email = buddy?.email || (body.recipient_email as string | undefined)?.toLowerCase();
   const recipient_user_id = buddy?.linked_user_id ||
     (email ? (await rows("profiles", { email: "eq." + email, select: "id" }))[0]?.id : null) || null;
+  // Create limits, for each hour. A caller with no credential is counted by address, an account by its id.
+  // Creates that send mail have a lower number, and the demo has one number for all callers.
+  // One call to the database counts and reserves, before any paid model call, mail or webhook.
+  const emailed = Boolean((email || recipient_user_id) && Deno.env.get("RESEND_API_KEY"));
+  const limits: { bucket: string; limit: number; refuse: (seconds: number) => Response }[] = [];
+  if (asker_user_id) {
+    const limit = hourlyLimit("CREATE_LIMIT_ACCOUNT", 120);
+    limits.push({
+      bucket: "account:" + asker_user_id,
+      limit,
+      refuse: (wait) => tooMany(`This account reached the limit of ${limit} clarifications in one hour.`, wait),
+    });
+    if (emailed) {
+      const mailLimit = hourlyLimit("CREATE_LIMIT_EMAIL", 20);
+      limits.push({
+        bucket: "mail:" + asker_user_id,
+        limit: mailLimit,
+        refuse: (wait) =>
+          tooMany(
+            `This account reached the limit of ${mailLimit} clarifications sent by email in one hour.`,
+            wait,
+            ", or share the link yourself",
+          ),
+      });
+    }
+  } else {
+    const address = await callerAddress(req);
+    const limit = hourlyLimit("CREATE_LIMIT_ANONYMOUS", 30);
+    limits.push({
+      bucket: "address:" + await callerHash(address),
+      limit,
+      // Callers with no known address share one count, so the reason must not blame one address.
+      refuse: (wait) =>
+        tooMany(
+          addressBucket(address) === "unknown"
+            ? `Callers with no API key reached their shared limit of ${limit} clarifications in one hour.`
+            : `This address reached the limit of ${limit} clarifications in one hour with no API key.`,
+          wait,
+          ", or use an API key",
+        ),
+    });
+    if (demo) {
+      // The demo page looks for this error name. The retry time is the same pair as in every other refusal.
+      limits.push({
+        bucket: "demo",
+        limit: 60,
+        refuse: (wait) =>
+          new Response(JSON.stringify({ error: "try_it_rate_limited", retry_after_seconds: wait }), {
+            status: 429,
+            headers: { ...CORS, "Content-Type": "application/json", "Retry-After": String(wait) },
+          }),
+      });
+    }
+  }
+  let refused;
+  try {
+    refused = await reserveCreate(limits);
+  } catch {
+    return json({ error: "db_error" }, 500);
+  }
+  if (refused) return limits[refused.index].refuse(refused.seconds);
   let hook: URL | null = null;
   let webhook_source: "none" | "buddy" | "secret" = "none";
   let perKey: string | undefined;
@@ -140,9 +228,10 @@ Deno.serve(async (req) => {
     perKey = buddy.webhook_secret;
     webhook_source = "buddy";
   } else if (
-    // Legacy secrets: anonymous callers behave as before; a signed-in caller must be an operator account.
-    !demo && (buddy || recipient) &&
-    (!asker_user_id || ownsLegacyWebhooks(asker_user_id, Deno.env.get("LEGACY_WEBHOOK_USER_IDS")))
+    // WEBHOOK_<SLUG> secrets belong to the operator. Only an operator account reaches them.
+    // A caller with no credential never does, so a recipient label alone delivers nothing.
+    asker_user_id && (buddy || recipient) &&
+    ownsLegacyWebhooks(asker_user_id, Deno.env.get("LEGACY_WEBHOOK_USER_IDS"))
   ) {
     const slug = (buddy?.slug || slugifyBuddy(recipient!)).toUpperCase().replace(/-/g, "_");
     const url = slug && Deno.env.get("WEBHOOK_" + slug);
@@ -169,20 +258,6 @@ Deno.serve(async (req) => {
   const read_token_hash = await sha256hex(read_token);
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  if (demo) {
-    const since = new Date(Date.now() - 3600000).toISOString();
-    const cap = await fetch(
-      `${sbUrl}/rest/v1/grills?source=eq.try_it&created_at=gt.${encodeURIComponent(since)}&select=id`,
-      {
-        headers: { apikey: key, Authorization: `Bearer ${key}`, Prefer: "count=exact", Range: "0-59" },
-      },
-    );
-    if (!cap.ok) return json({ error: "db_error" }, 500);
-    const total = Number(cap.headers.get("content-range")?.split("/")[1]);
-    if ((Number.isFinite(total) ? total : (await cap.json()).length) >= 60) {
-      return json({ error: "try_it_rate_limited" }, 429);
-    }
-  }
   const ins = await fetch(`${sbUrl}/rest/v1/grills`, {
     method: "POST",
     headers: {

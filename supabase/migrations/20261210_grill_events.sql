@@ -1,1 +1,0 @@
--- grill_events table, trigger, owner-only RLS, realtime (applied via MCP as migration grill_events)
