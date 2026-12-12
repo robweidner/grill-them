@@ -2,13 +2,13 @@
 /**
  * Live eval for Grill Them security, privacy, demo, and brand invariants.
  *
- *   node scripts/eval.mjs
- *   BASE_URL=https://grillthem.app node scripts/eval.mjs
- *   CLARIFY_URL=https://pleaseclarify.com node scripts/eval.mjs
+ *   EVAL_LIVE=1 node scripts/eval.mjs
+ *   EVAL_LIVE=1 BASE_URL=https://grillthem.app node scripts/eval.mjs
+ *   EVAL_LIVE=1 CLARIFY_URL=https://pleaseclarify.com node scripts/eval.mjs
  *
  * Each run needs EVAL_LIVE=1 or --live. The eval reads from and writes to the hosted site and
  * the hosted Supabase project, even with a local BASE_URL. Without the opt-in it contacts
- * nothing, says so, and exits.
+ * nothing, says that 0 checks ran, and exits with status 2. A run with no check is never a pass.
  *
  * The Please Clarify host checks run against CLARIFY_URL when it is set. Against a
  * local BASE_URL they send the Host header pleaseclarify.com instead. Otherwise
@@ -41,9 +41,10 @@
  */
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
-  console.log("Live eval not run. It reads from and writes to the hosted site and Supabase project.");
-  console.log("Set EVAL_LIVE=1 or pass --live to run it. No request was sent.");
-  process.exit(0);
+  console.error("NOT RUN: 0 checks ran. This is not a pass.");
+  console.error("The live eval reads from and writes to the hosted site and Supabase project, so each run needs an opt-in.");
+  console.error("Set EVAL_LIVE=1 or pass --live to run it. No request was sent.");
+  process.exit(2);
 }
 
 const BASE = (process.env.BASE_URL || "https://grillthem.app").replace(/\/$/, "");
@@ -1482,6 +1483,10 @@ async function main() {
   }
   console.log("");
   console.log(`${rows.length - failed.length} passed, ${failed.length} failed, ${rows.length} total`);
+  if (!rows.length) {
+    console.error("NOT RUN: 0 checks ran. This is not a pass.");
+    process.exit(2);
+  }
   if (!SESSION_TOKEN) {
     console.log("Not run: the signed-in checks on the create-limit table and function. Set EVAL_SESSION_TOKEN to run them.");
   }
