@@ -159,7 +159,7 @@ function ChatCard() {
           grill #042 · multiplayer grill (planned) · 1–5 clickable cards
         </div>
         <span className="rounded-full border border-ember/30 bg-ember/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-heat">
-          live
+          Example
         </span>
       </div>
 

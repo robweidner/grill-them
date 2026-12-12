@@ -47,7 +47,7 @@ export const BRANDS: Record<BrandVariant, BrandConfig> = {
       },
       {
         title: "Multiplayer grilling (planned)",
-        body: "`/grill-me` interviews you. Grill Them interviews the person who knows — with clickable options and an always-on 'Other' choice across every harness.",
+        body: "`/grill-me` interviews you. Today, Grill Them interviews the person who knows — with clickable options and an always-on 'Other' choice across every harness.",
       },
       {
         title: "Better questions in, better answers out",
