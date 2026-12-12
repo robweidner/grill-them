@@ -220,6 +220,21 @@ export default function QuestionForm({ sender, context, questions, withNote, sen
           </div>
         )}
 
+        {/* allowOther=false is advisory (lib/core/types.ts): the client can still write their own answer,
+            through a quieter text control instead of the "Other…" choice. */}
+        {hasOptions && !q.allowOther && (
+          <button
+            type="button"
+            aria-expanded={draft.other}
+            aria-controls={draft.other ? `own-${index}` : undefined}
+            disabled={sending}
+            onClick={draft.other ? () => patch({ other: false }) : pickOther}
+            className={`mt-3 inline-flex min-h-11 items-center self-start rounded-md px-1 text-[15px] font-medium text-sage underline underline-offset-4 transition hover:text-[#1F4539] disabled:cursor-not-allowed ${focusRing} focus-visible:outline-solid`}
+          >
+            Write my own answer
+          </button>
+        )}
+
         {showOwn && (
           <>
             <label htmlFor={`own-${index}`} className={`${labelClass} mt-4`}>In your own words</label>

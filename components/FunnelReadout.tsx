@@ -12,7 +12,14 @@ const labels: Record<BrandEvent, string> = {
 const variants: BrandVariant[] = ["grill-them", "please-clarify"];
 // Events that something sends today. The others have no sender yet, so a zero there means "not measured",
 // not "nobody converted". Add an event here when you wire it up.
-const tracked: BrandEvent[] = ["page_view", "try_it_start", "try_it_complete", "signup", "post_answer_signup"];
+// Tracked per brand: only the Please Clarify sample sends try_it_complete and post_answer_signup.
+const tracked: Record<BrandVariant, BrandEvent[]> = {
+  "grill-them": ["page_view", "try_it_start", "signup"],
+  "please-clarify": ["page_view", "try_it_start", "try_it_complete", "signup", "post_answer_signup"],
+};
+export function isTracked(brand: BrandVariant, event: BrandEvent) {
+  return tracked[brand].includes(event);
+}
 
 export default function FunnelReadout() {
   const [rows, setRows] = useState<Row[]>([]);
@@ -61,7 +68,7 @@ export default function FunnelReadout() {
         {variants.map(v => {
           const count = Number(rows.find(row => row.brand_variant === v && row.event_type === event)?.event_count ?? 0);
           const views = Number(rows.find(row => row.brand_variant === v && row.event_type === "page_view")?.event_count ?? 0);
-          if (!count && !tracked.includes(event)) return <td key={v} className="px-2 text-right text-white/50">not tracked yet</td>;
+          if (!count && !isTracked(v, event)) return <td key={v} className="px-2 text-right text-white/50">not tracked yet</td>;
           return <td key={v} className="px-2 text-right">{count.toLocaleString()} <small className="text-white/60">({views ? (100 * count / views).toFixed(1) + "%" : "n/a"})</small></td>;
         })}
       </tr>)}</tbody>

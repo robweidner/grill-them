@@ -12,6 +12,7 @@ import QuestionForm, { isAnswered, toEntry, toSettled, type Draft } from "@/comp
 import { renderToStaticMarkup } from "react-dom/server";
 import ClarifyLanding, { landingSamples } from "@/components/ClarifyLanding";
 import raw from "@/lib/clarify/samples.json";
+import { isTracked } from "@/components/FunnelReadout";
 
 describe("brand of a real answer link", () => {
   it("uses the brand the Clarification was created under", () => {
@@ -226,10 +227,46 @@ describe("Other… follows allowOther", () => {
     sender: "Sam", questions: [{ id: "q", header: "Q", prompt: "Which?", multiSelect: false, options: [{ label: "A" }, { label: "B" }], allowOther }],
     withNote: true, onSubmit: () => {},
   }));
-  it("shows Other… when allowOther is true", () => assert.ok(form(true).includes("Other…")));
-  it("leaves Other… out when allowOther is false", () => {
+  it("shows the prominent Other… choice when allowOther is true, and no text control", () => {
+    const html = form(true);
+    assert.ok(html.includes("Other…"));
+    assert.ok(!html.includes("Write my own answer"));
+  });
+  it("swaps Other… for a quieter Write my own answer control when allowOther is false", () => {
     const html = form(false);
     assert.ok(!html.includes("Other…"));
     assert.ok(html.includes(">A<") && html.includes(">B<"));
+    assert.match(html, /<button type="button" aria-expanded="false"[^>]*>Write my own answer<\/button>/);
+    // Collapsed: no text field until the client asks for one.
+    assert.ok(!html.includes("In your own words"));
+  });
+
+  // The control sets `other` on the draft, as Other… does. Typed words are then the answer.
+  const q = (multiSelect: boolean): QuestionSpec => ({ id: "q", header: "Q", prompt: "Which?", multiSelect, options: [{ label: "A" }, { label: "B" }], allowOther: false });
+  const d = (x: Partial<Draft>): Draft => ({ picked: [], other: false, own: "", note: "", noteOpen: false, ...x });
+  it("sends the typed words as the answer when allowOther is false", () => {
+    assert.equal(isAnswered(q(false), d({ other: true })), false);
+    const typed = d({ other: true, own: "  Neither, call me  " });
+    assert.equal(isAnswered(q(false), typed), true);
+    assert.deepEqual(toEntry(q(false), typed), { selected: [], otherText: "Neither, call me" });
+    assert.deepEqual(toSettled(q(false), typed, false), { answer: "Neither, call me" });
+    const multi = d({ picked: ["A"], other: true, own: "C too" });
+    assert.deepEqual(toEntry(q(true), multi), { selected: ["A"], otherText: "C too" });
+    assert.deepEqual(toSettled(q(true), multi, false), { answer: "A, C too" });
+  });
+});
+
+describe("funnel readout tracking", () => {
+  it("counts the sample events as tracked for Please Clarify only", () => {
+    for (const e of ["try_it_complete", "post_answer_signup"] as const) {
+      assert.equal(isTracked("please-clarify", e), true, e);
+      assert.equal(isTracked("grill-them", e), false, e);
+    }
+    for (const e of ["page_view", "try_it_start", "signup"] as const) {
+      assert.equal(isTracked("please-clarify", e), true, e);
+      assert.equal(isTracked("grill-them", e), true, e);
+    }
+    assert.equal(isTracked("grill-them", "first_grill_sent"), false);
+    assert.equal(isTracked("please-clarify", "first_grill_sent"), false);
   });
 });
