@@ -20,11 +20,6 @@ export function proxy(request: NextRequest) {
     if (origin) return NextResponse.redirect(new URL(`/${search}`, origin), 308);
   }
 
-  // The Grill Them social images never show on a Please Clarify host. Serve the Please Clarify card there instead.
-  if (pathname === "/opengraph-image" || pathname === "/twitter-image") {
-    return clarifyHost ? NextResponse.rewrite(new URL("/clarify/social-card", request.url)) : NextResponse.next();
-  }
-
   const brand = resolveBrand({ host, pathname, searchBrand: searchParams.get("brand") });
   headers.set("x-brand-variant", brand);
   const response = NextResponse.next({ request: { headers } });
@@ -32,4 +27,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/", "/clarify/:path*", "/opengraph-image", "/twitter-image"] };
+export const config = { matcher: ["/", "/clarify/:path*"] };
