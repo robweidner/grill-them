@@ -11,7 +11,7 @@ The person or business that asks. An agent can ask for them.
 _Avoid_: Provider, sender, requester
 
 **Recipient**:
-The person a clarification is addressed to. An agent can draft the answers, and the recipient approves them.
+The person a clarification is addressed to. Planned: an agent can draft the answers, and the recipient approves them.
 _Avoid_: Answerer, respondent
 
 **Clarification**:

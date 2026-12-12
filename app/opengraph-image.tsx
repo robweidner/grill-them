@@ -21,7 +21,7 @@ export default function OgImage() {
           <span style={{ color: "#ff6a1a" }}>bottleneck between two AIs.</span>
         </div>
         <div style={{ display: "flex", fontSize: 32, color: "rgba(245,241,238,0.7)", marginTop: 36 }}>
-          Your AI asks. Their AI drafts. Each of you approves in one tap.
+          Your AI asks. They answer in one tap. Your AI continues.
         </div>
         <div style={{ display: "flex", fontSize: 30, fontWeight: 700, marginTop: 48 }}>grillthem.app · open core (MIT)</div>
       </div>

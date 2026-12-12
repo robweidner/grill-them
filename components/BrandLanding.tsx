@@ -17,7 +17,7 @@ const steps = [
   {
     n: "02",
     title: "The right person gets pinged",
-    body: "They get clickable cards in the harness they already use, or a private 1-tap link. Their own AI can draft the reply for them to approve.",
+    body: "They get clickable cards in the harness they already use, or a private 1-tap link. Planned: their own AI can draft the reply for them to approve.",
   },
   {
     n: "03",
@@ -37,7 +37,7 @@ const useCases: UseCase[] = [
     before: "Stop texting “What do you want?” and handing your friends homework.",
     flow: [
       "Your AI asks one sharp question: “Cozy, useful, or a splurge?”",
-      "Their AI, or a 1-tap phone link, suggests thoughtful answers in context",
+      "Their AI (planned), or a 1-tap phone link, suggests thoughtful answers in context",
       "They tap once",
       "Your AI picks up where it left off and books, buys, or plans",
     ],
@@ -59,7 +59,7 @@ const useCases: UseCase[] = [
       "Grill Them asks the requester the questions the build actually needs",
       "Answers are collected where the team already talks",
       "Ends as a clean, ready-to-build Linear ticket",
-      "Consultants and agencies: replace intake forms and the first discovery call with “Answer with my AI”",
+      "Consultants and agencies: replace intake forms and the first discovery call with “Answer with my AI” (planned)",
     ],
     live: [
       "Inbox & Outbox (in-app answering + Realtime/email alerts)",
@@ -75,12 +75,12 @@ const useCases: UseCase[] = [
 const modes = [
   {
     tag: "Agent ↔ Agent",
-    line: "Your AI asks over MCP. A webhook wakes their AI, and they approve its reply in one tap.",
+    line: "Your AI asks over MCP. A webhook wakes their AI. Planned: they approve its reply in one tap.",
     steps: [
       "Your AI calls the Grill Them MCP tool with its own context",
       "A webhook wakes their AI or bot",
-      "Their AI drafts the reply from their context",
-      "They approve in one tap",
+      "Their AI drafts the reply from their context (planned)",
+      "They approve in one tap (planned)",
       "Your AI picks up where it left off, and both inboxes update",
     ],
   },
@@ -156,10 +156,10 @@ function ChatCard() {
       <div className="mb-4 flex items-center justify-between border-b border-white/5 pb-3">
         <div className="flex items-center gap-2 text-xs text-white/60">
           <span className="pulse-dot h-2 w-2 rounded-full bg-ember" />
-          grill #042 · multiplayer grill · 1–5 clickable cards
+          grill #042 · multiplayer grill (planned) · 1–5 clickable cards
         </div>
         <span className="rounded-full border border-ember/30 bg-ember/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-heat">
-          live
+          Example
         </span>
       </div>
 
@@ -182,7 +182,7 @@ function ChatCard() {
         <div className="rise rise-5 ml-auto flex max-w-[88%] flex-row-reverse gap-3">
           <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-fire text-[11px] font-semibold text-white">PO</div>
           <div>
-            <p className="mb-1 text-right text-[11px] text-white/40">Product owner · approved their AI&apos;s draft in one tap</p>
+            <p className="mb-1 text-right text-[11px] text-white/40">Product owner · approved their AI&apos;s draft in one tap (planned)</p>
             <div className="rounded-2xl rounded-tr-sm bg-fire px-4 py-3 text-sm leading-relaxed text-white shadow-[0_10px_40px_-12px_rgba(255,77,31,0.8)]">
               Wait for admin approval. Admins get an email when someone new joins.
             </div>
@@ -299,7 +299,7 @@ function GrillLanding() {
             <p className="text-[11px] font-semibold uppercase tracking-wider text-heat">After · {brand.after.label}</p>
             <p className="mt-4 text-xl leading-relaxed text-white/90">{brand.after.body}</p>
             <ol className="mt-6 flex flex-wrap items-center gap-2 text-xs text-heat">
-              {["Agent asks", "Their agent drafts", "One tap", "Agent continues"].map((step, i) => (
+              {["Agent asks", "Their agent drafts (planned)", "One tap", "Agent continues"].map((step, i) => (
                 <li key={step} className="flex items-center gap-2">
                   {i > 0 && <span aria-hidden className="text-ember/50">→</span>}
                   <span className="rounded-full border border-ember/30 bg-ember/10 px-2.5 py-1">{step}</span>
