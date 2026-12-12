@@ -37,6 +37,7 @@ Sign in with Google to open the Clarification Hub at https://grillthem.app/app. 
 | MCP server: `ask_for_clarification`, `get_clarification` | Live |
 | Per-recipient webhooks routed through `WEBHOOK_<SLUG>` secrets (for example, a webhook that wakes a Grok bot) | Live |
 | Please Clarify landing page `/clarify` and the brand funnel comparison `/clarify/stats` | Live |
+| Please Clarify answer page in its own light look, and the sample at `/clarify/sample`. The sample stays in the browser and creates no Clarification. Sample wording lives in `lib/clarify/samples.json`. | Live |
 | Slack in-channel app, Linear auto-handoff, custom domains | Coming next |
 
 ## Architecture

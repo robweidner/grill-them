@@ -1,162 +1,38 @@
-"use client";
-import { Suspense, use, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { displayName } from "@/lib/supabase";
-import { normalizeQuestions, type QuestionSpec } from "@/lib/core/types";
-import SignInButton from "@/components/SignInButton";
-import Confetti from "@/components/Confetti";
-import SteppedGrill, { cardClass as card, type GrillSubmission } from "@/components/SteppedGrill";
+import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
+import { CLARIFY_PALETTE, isClarifyHost } from "@/lib/cloud/brand";
+import AnswerPage from "./AnswerPage";
 
-type Info = {
-  request_id?: string;
-  status: "pending" | "answered" | "expired" | string;
-  asker?: string;
-  question?: string;
-  context?: string | null;
-  options?: string[] | null;
-  // Multi-question grills. A legacy grill has only question + options.
-  questions?: QuestionSpec[] | null;
-  expires_at?: string;
-  error?: string;
-};
+// On a pleaseclarify.* host the tab title and preview text drop the Grill Them wording. They still never
+// name the question or the Asker. On every other host the layout's metadata stays as it is.
+const title = "A question for you";
+const description = "One question, a few choices. No app and no account.";
 
-function Message({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
-  return (
-    <div className={card} role="status">
-      <p className="text-xl font-semibold leading-snug">{title}</p>
-      {body && <p className="mt-2 text-white/60">{body}</p>}
-      {action}
-    </div>
-  );
+async function clarifyHost() {
+  return isClarifyHost((await headers()).get("host"));
 }
 
-function Skeleton() {
-  return (
-    <div className={card} aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <div aria-hidden className="animate-pulse space-y-3 motion-reduce:animate-none">
-        <div className="h-3.5 w-40 rounded-full bg-white/10" />
-        <div className="h-7 w-full rounded-lg bg-white/10" />
-        <div className="h-7 w-2/3 rounded-lg bg-white/10" />
-        <div className="!mt-6 h-14 rounded-2xl bg-white/[0.06]" />
-        <div className="h-14 rounded-2xl bg-white/[0.06]" />
-        <div className="h-14 rounded-2xl bg-white/[0.06]" />
-      </div>
-    </div>
-  );
+export async function generateMetadata(): Promise<Metadata> {
+  if (!(await clarifyHost())) return {};
+  return {
+    title: { absolute: title },
+    description,
+    openGraph: { title, description, type: "website" },
+    twitter: { card: "summary_large_image", title, description },
+  };
 }
 
-function Done({ asker, answer }: { asker: string; answer: string }) {
-  return (
-    <div className={`${card} pop-in relative overflow-hidden text-center`} role="status">
-      <Confetti count={18} />
-      <div className="badge-pop relative mx-auto grid h-20 w-20 place-items-center rounded-full bg-emerald-400/15 ring-1 ring-emerald-300/50 shadow-[0_0_50px_-8px_rgba(52,211,153,0.7)]">
-        <svg aria-hidden width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.75} strokeLinecap="round" strokeLinejoin="round" className="text-emerald-300">
-          <path className="check-draw" d="M5 13l4 4L19 7" />
-        </svg>
-      </div>
-      <h1 className="relative mt-5 text-2xl font-semibold leading-snug">Got it, thanks! {asker} has your answer.</h1>
-      {answer && <p className="relative mt-4 whitespace-pre-line break-words rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left text-white/85">{answer}</p>}
-      <p className="relative mt-4 text-white/55">You can close this page.</p>
-      <section className="relative mt-6 rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] p-4 text-left">
-        <h2 className="font-semibold text-amber-100">Want easy follow-ups?</h2>
-        <p className="mb-4 mt-1 text-sm leading-relaxed text-white/70">Sign in in one tap so {asker} can follow up without another link — or ask someone a quick question yourself.</p>
-        <SignInButton variant="hero" label="Continue with Google" />
-      </section>
-    </div>
-  );
+export async function generateViewport(): Promise<Viewport> {
+  return (await clarifyHost()) ? { themeColor: CLARIFY_PALETTE.paper } : {};
 }
 
-function Answer({ id }: { id: string }) {
-  const t = useSearchParams().get("t") ?? "";
-  return <AnswerForm key={JSON.stringify([id, t])} id={id} t={t} />;
-}
-
-function AnswerForm({ id, t }: { id: string; t: string }) {
-  const [info, setInfo] = useState<Info | null>(null);
-  const [loadErr, setLoadErr] = useState(false);
-  const [state, setState] = useState<"idle" | "sending" | "done">("idle");
-  const [sent, setSent] = useState("");
-  const [err, setErr] = useState("");
-
-  const load = useCallback(async () => {
-    setLoadErr(false); setInfo(null);
-    try {
-      const r = await fetch(`/api/status?id=${encodeURIComponent(id)}&t=${encodeURIComponent(t)}`, { cache: "no-store" });
-      const j = (await r.json().catch(() => null)) as Info | null;
-      if (!j) throw new Error("bad response");
-      // 5xx with no usable status is a transient problem worth retrying; 4xx means the link is bad.
-      if (r.status >= 500 && !j.status) throw new Error("server");
-      setInfo(j.status ? j : { status: "invalid" });
-    } catch {
-      setLoadErr(true);
-    }
-  }, [id, t]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const asker = displayName(info?.asker);
-  const sending = state === "sending";
-  // One question or several, legacy or new: the form below only ever sees QuestionSpec[].
-  const questions = useMemo(() => (info ? normalizeQuestions(info) : []), [info]);
-  // Only a grill that came with questions[] gets the structured answers map back.
-  const structured = Array.isArray(info?.questions) && info.questions.length > 0;
-
-  async function submit({ answers, summary, name }: GrillSubmission) {
-    if (!summary || sending) return;
-    setState("sending"); setErr("");
-    try {
-      const r = await fetch("/api/answer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ request_id: id, ...(structured ? { answers } : {}), answer: summary, answered_by: name || "Answered via link" }),
-      });
-      if (r.ok) { setSent(summary); setState("done"); return; }
-      const j = await r.json().catch(() => ({}));
-      if (j.error === "already_answered") { setInfo((i) => ({ ...(i ?? {}), status: "answered" })); setState("idle"); return; }
-      if (j.error === "expired") { setInfo((i) => ({ ...(i ?? {}), status: "expired" })); setState("idle"); return; }
-      setErr(
-        r.status >= 500 ? "Something went wrong on our side. Your answer is still here, try again."
-        : [401, 403, 404].includes(r.status) ? "This link is not valid. Check that you opened the full link."
-        : "That answer could not be sent. Check it and try again.",
-      );
-    } catch {
-      setErr("Couldn't reach the server. Check your connection and try again. Your answer is still here.");
-    }
-    setState("idle");
-  }
-
-  if (loadErr)
-    return (
-      <Message
-        title="We couldn't load this question."
-        body="It may be a connection hiccup."
-        action={<button onClick={load} className="mt-5 rounded-full bg-amber-400 px-6 py-2.5 font-semibold text-black transition hover:bg-amber-300">Retry</button>}
-      />
-    );
-  if (!info) return <Skeleton />;
-  if (state === "done") return <Done asker={asker} answer={sent} />;
-  if (info.status === "answered") return <Message title={`Already answered — ${asker} has your answer.`} body="Nothing more to do here." />;
-  if (info.status === "expired") return <Message title="This question has expired." body="No action needed." />;
-  if (info.status !== "pending" || questions.length === 0)
-    return <Message title="This link is not valid." body="Check that you opened the full link." />;
-
-  return <SteppedGrill asker={asker} context={info.context} questions={questions} sending={sending} error={err} onSubmit={submit} />;
-}
-
-export default function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
-  return (
-    <main className="relative flex min-h-screen flex-col items-center justify-center px-5 pb-28 pt-10">
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[420px] overflow-hidden">
-        <div className="absolute left-1/2 top-[-280px] h-[480px] w-[760px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(251,191,36,0.18),transparent)] blur-2xl" />
-      </div>
-      <div className="relative z-10 flex w-full justify-center">
-        <Suspense fallback={null}><Answer id={id} /></Suspense>
-      </div>
-      <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#0b0a0a]/90 px-5 py-3 text-center text-xs text-white/55 backdrop-blur">
-        This is one quick question. It never asks for passwords, codes, or payment.
-      </footer>
-    </main>
-  );
+export default async function Page({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  // Same as useSearchParams().get("t"): the first value when the link repeats it.
+  const t = (Array.isArray(query.t) ? query.t[0] : query.t) ?? "";
+  // A new link (id or token) starts from a clean form.
+  return <AnswerPage key={JSON.stringify([id, t])} id={id} t={t} hostBrand={(await clarifyHost()) ? "please-clarify" : "grill-them"} />;
 }
