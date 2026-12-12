@@ -1,9 +1,18 @@
 // node --import ./lib/core/adapters/ts-resolve.mjs --test lib/cloud/domains.test.ts
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import { CLARIFY_ORIGIN, clarifyRedirect, clarifyRedirectEnabled } from "./domains";
 
 const ON = CLARIFY_ORIGIN;
+
+// An unset value falls back to CLARIFY_REDIRECT_ORIGIN. Clear it before each test and put it back after,
+// so the result never depends on the shell or CI environment.
+const SAVED = process.env.CLARIFY_REDIRECT_ORIGIN;
+beforeEach(() => { delete process.env.CLARIFY_REDIRECT_ORIGIN; });
+afterEach(() => {
+  if (SAVED === undefined) delete process.env.CLARIFY_REDIRECT_ORIGIN;
+  else process.env.CLARIFY_REDIRECT_ORIGIN = SAVED;
+});
 
 describe("clarifyRedirect", () => {
   it("sends pleaseclarify.com and www.pleaseclarify.com to the fixed origin with the same query", () => {
@@ -18,6 +27,13 @@ describe("clarifyRedirect", () => {
       assert.equal(clarifyRedirect("grillthem.app", "?a=1", value), null);
       assert.equal(clarifyRedirect("www.grillthem.app", "", value), null);
     }
+  });
+
+  it("reads the switch from CLARIFY_REDIRECT_ORIGIN when no value is passed", () => {
+    assert.equal(clarifyRedirect("grillthem.app", ""), null);
+    process.env.CLARIFY_REDIRECT_ORIGIN = ON;
+    assert.equal(clarifyRedirect("grillthem.app", "")?.href, "https://pleaseclarify.com/");
+    assert.equal(clarifyRedirectEnabled(), true);
   });
 
   it("sends grillthem.app to the fixed origin when the switch is on", () => {

@@ -1,8 +1,9 @@
 "use client";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BRANDS, isClarifyHost } from "@/lib/cloud/brand";
+import { GRILL_ORIGIN } from "@/lib/cloud/domains";
+import { CLIENT_WORK_FALLBACK, SAMPLE_PARAM, clientWorkSampleId, isSampleId, rememberSample, sampleById } from "@/lib/clarify/samples";
 import SignInButton from "@/components/SignInButton";
-import TryItButton from "@/components/TryItButton";
 import AnsweredCounter from "@/components/AnsweredCounter";
 
 // Please Clarify is the hosted product for people who do not live in a terminal. This file must not
@@ -11,17 +12,36 @@ const brand = BRANDS["please-clarify"];
 
 type Sample = { tab: string; from: string; question: string; options: string[]; pick: number };
 
-// Every card is a sample. The hero card and the Architects tab are separate, so no card shows twice.
-const heroSample: Sample = { tab: "Architects", from: "Maya, your architect", question: "Which finish should we spec for the kitchen counters?", options: ["Honed quartz", "Soapstone", "Butcher block"], pick: 0 };
+// A sample from lib/clarify/samples.json, drawn as a card. Its "Settled:" line is the sample's landingSettled.
+function fromData(id: string, tab: string): Sample {
+  const s = sampleById(id);
+  return { tab, from: `${s.from}, ${s.role}`, question: s.question, options: s.options, pick: Math.max(0, s.options.indexOf(s.landingSettled)) };
+}
 
-const professionals: Sample[] = [
-  { tab: "Architects", from: "Maya, your architect", question: "Are you happy for us to submit the permit drawings as they are?", options: ["Yes, submit them", "I have one change", "Not yet"], pick: 0 },
+// Client work tabs after the first. The first tab, Architects, comes from the sample data.
+const otherProfessionals: Sample[] = [
   { tab: "Consultants", from: "Dana, your consultant", question: "Who signs off on the final report before it goes to your board?", options: ["I do", "Our COO", "Both of us"], pick: 2 },
   { tab: "Accountants", from: "Luis, your accountant", question: "Was the laptop you bought in March for the business?", options: ["Yes, business", "No, personal", "Some of each"], pick: 0 },
   { tab: "Designers", from: "Noor, your designer", question: "Which logo direction should we take forward?", options: ["The wordmark", "The monogram", "Neither yet"], pick: 0 },
 ];
 
 const family: Sample = { tab: "Dinner plans", from: "Sam", question: "Mom's birthday dinner. Which night works?", options: ["Friday at 6:30", "Saturday at 7:00", "Sunday lunch"], pick: 1 };
+
+// The cards one visitor sees. The hero card is the visitor's own sample, the same one "See what your client
+// sees" opens. The Architects tab shows the permit sample, or the counters sample when the visitor's own
+// sample is the permit one. A tab that would repeat the hero's question is left out (the Designers tab for
+// the logo sample), so the page never shows one question twice.
+export function landingSamples(sampleId: string) {
+  const hero = fromData(sampleId, "");
+  const professionals = [fromData(clientWorkSampleId(sampleId), "Architects"), ...otherProfessionals]
+    .filter((card) => card.question !== hero.question);
+  return { hero, professionals, family };
+}
+
+// The sample page. It replaces the demo Clarification the Grill Them try-it button creates: the sample
+// stays in the browser and stores nothing on the server.
+const SAMPLE_PATH = "/clarify/sample";
+const sampleLink = "inline-flex rounded-full bg-sage px-6 py-3 text-base font-semibold text-card shadow-[0_10px_30px_-14px_rgba(43,91,76,0.7)] transition hover:bg-[#234a3e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage";
 
 // Page-only hero copy. The title, description and headline live in lib/cloud/brand.ts.
 const subhead = "You ask in your own words, and Please Clarify shapes it into one clear question with a few choices. Your client opens a link and taps an answer. You both get a note when it's settled.";
@@ -156,8 +176,15 @@ function Trail({ steps, tone }: { steps: string[]; tone: "before" | "after" }) {
   );
 }
 
-export default function ClarifyLanding() {
+export default function ClarifyLanding({ sample = CLIENT_WORK_FALLBACK, clarifyHost = false }: { sample?: string; clarifyHost?: boolean }) {
   const [shareStatus, setShareStatus] = useState("");
+  const shown = isSampleId(sample) ? sample : CLIENT_WORK_FALLBACK;
+  const { hero: heroSample, professionals } = landingSamples(shown);
+  // The link carries the card's sample, so the sample page shows the same question even when the visitor
+  // follows it before the cookie below is saved.
+  const sampleHref = `${SAMPLE_PATH}?${SAMPLE_PARAM}=${encodeURIComponent(shown)}`;
+  // A new visitor keeps this sample on later visits. The server drew it, so nothing changes on screen.
+  useEffect(() => rememberSample(sample), [sample]);
   // The headline is one H1 in two sentences. The second sentence starts its own line. Only the
   // accent words at the end of the first sentence are green italic.
   const [lead, ...rest] = brand.hero.split(/(?<=\.)\s/);
@@ -205,13 +232,13 @@ export default function ClarifyLanding() {
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-walnut">{subhead}</p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <TryItButton variant="please-clarify" theme="light" label={tryLabel} />
+              <a href={sampleHref} className={sampleLink}>{tryLabel}</a>
               <AnsweredCounter theme="light" label="questions answered" />
             </div>
             <p className="mt-4 text-sm text-walnut">No sign-in to try. You answer one sample question, the way your client would.</p>
           </div>
-          {/* A static copy of Maya's sample card. It stands in for a recording of the light answer page,
-              which does not exist yet. public/demos/clarify-try-it.mp4 stays in the repo for that day. */}
+          {/* A static copy of the visitor's sample card: the same question "See what your client sees" opens.
+              public/demos/clarify-try-it.mp4 stays in the repo for a later recording. */}
           <figure className="lg:pl-4">
             <div role="img" aria-label={`Sample question from ${heroSample.from}: ${heroSample.question} Choices: ${heroSample.options.join(", ")}, Other. Settled: ${heroSample.options[heroSample.pick]}.`}>
               <QuestionCard sample={heroSample} interactive={false} />
@@ -297,7 +324,7 @@ export default function ClarifyLanding() {
             </h2>
             <p className="mx-auto mt-4 max-w-md text-lg text-walnut">See it from your client&apos;s side first. One sample question, no sign-in.</p>
             <div className="mt-8 flex flex-wrap items-start justify-center gap-3">
-              <TryItButton variant="please-clarify" theme="light" label={tryLabel} />
+              <a href={sampleHref} className={sampleLink}>{tryLabel}</a>
               <span data-signin><SignInButton variant="hero" theme="light" label="Sign in to ask your own" /></span>
             </div>
           </div>
@@ -305,10 +332,8 @@ export default function ClarifyLanding() {
 
         <footer className="flex flex-col items-start justify-between gap-3 border-t border-hairline py-7 text-sm text-walnut sm:flex-row sm:items-center">
           <p>{brand.name} · A polite way to ask</p>
-          {/* On pleaseclarify.* the open-source core lives on another domain. */}
-          <a href="/" className="text-xs underline-offset-4 hover:underline" onClick={(event) => {
-            if (isClarifyHost(window.location.host)) event.currentTarget.href = "https://grillthem.app/";
-          }}>← Open-source developer core: Grill Them</a>
+          {/* On pleaseclarify.* the open-source core lives on another domain, and / is this page. */}
+          <a href={clarifyHost ? `${GRILL_ORIGIN}/` : "/"} className="text-xs underline-offset-4 hover:underline">← Open-source developer core: Grill Them</a>
         </footer>
       </div>
     </main>
