@@ -1,3 +1,5 @@
+import { readSampleCookie, sampleMeta } from "@/lib/clarify/samples";
+
 export type BrandVariant = "grill-them" | "please-clarify";
 export interface BrandPillar { title: string; kicker?: string; body: string }
 export interface BrandConfig {
@@ -105,14 +107,18 @@ export const EVENT_TYPES = ["page_view", "try_it_start", "try_it_complete", "sig
 export type BrandEvent = typeof EVENT_TYPES[number];
 
 let anonymousId: string | undefined;
-export function trackBrandEvent(brand_variant: BrandVariant, event_type: BrandEvent) {
+// A Please Clarify event also records the sample the visitor was first given (`assigned`, from the sample
+// cookie) and, for sample events, the sample on screen. Grill Them events send exactly what they did before.
+export function trackBrandEvent(brand_variant: BrandVariant, event_type: BrandEvent, extra?: { sample?: string }) {
   if (typeof window === "undefined") return;
   try {
     anonymousId ??= localStorage.getItem("brand_session_id") || crypto.randomUUID();
     localStorage.setItem("brand_session_id", anonymousId);
   } catch { /* Storage may be unavailable in private browsing. */ }
+  const assigned = brand_variant === "please-clarify" ? readSampleCookie(document.cookie) : undefined;
+  const meta = brand_variant === "please-clarify" ? sampleMeta({ ...extra, assigned }) : {};
   void fetch("/api/events", {
     method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ brand_variant, event_type, session_id: anonymousId }),
+    body: JSON.stringify({ brand_variant, event_type, session_id: anonymousId, ...(Object.keys(meta).length ? { meta } : {}) }),
   }).catch(() => {});
 }

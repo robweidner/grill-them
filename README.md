@@ -11,7 +11,7 @@ This repository holds two products.
 | **Grill Them** | https://grillthem.app | Developers. This is the open-source core: the MIT protocol, the MCP server, six harness adapters, webhooks, and a planned multiplayer version of `/grill-me`. |
 | **Please Clarify** | https://grillthem.app/clarify | Professionals and families. This is the hosted version. The web link is live. iMessage (through Photon), WhatsApp, email, and phone contacts are planned. |
 
-The same page also serves Please Clarify at `/?brand=clarify` and on a `pleaseclarify.*` domain. On a `pleaseclarify.*` host the page is the home page, and canonical and social URLs point to `https://pleaseclarify.com/`. Elsewhere they point to `https://grillthem.app/clarify` and its social card. On `pleaseclarify.com` and `www.pleaseclarify.com`, `/clarify` redirects to `https://pleaseclarify.com/`. Set `CLARIFY_REDIRECT_ORIGIN=https://pleaseclarify.com` to redirect `grillthem.app/clarify` there permanently. It is off by default. Any other value leaves it off. Answer links and email links still use `https://grillthem.app` on both hosts. After `npm run build`, `npm run test:hosts` checks both hosts on a local production server, over plain HTTP and behind forwarded HTTPS. `npm run test:hosts:redirect` runs the same checks with the redirect switch on. The Please Clarify page does not name Grill Them, except in one small footer link.
+The same page also serves Please Clarify at `/?brand=clarify` and on a `pleaseclarify.*` domain. On a `pleaseclarify.*` host the page is the home page, and canonical and social URLs point to `https://pleaseclarify.com`. Elsewhere they point to `https://grillthem.app/clarify` and its social card. On `pleaseclarify.com` and `www.pleaseclarify.com`, `/clarify` redirects to `https://pleaseclarify.com/`. Set `CLARIFY_REDIRECT_ORIGIN=https://pleaseclarify.com` to redirect `grillthem.app/clarify` there permanently. It is off by default. Any other value leaves it off. Answer links and email links still use `https://grillthem.app` on both hosts. After `npm run build`, `npm run test:hosts` checks both hosts on a local production server, over plain HTTP and behind forwarded HTTPS. `npm run test:hosts:redirect` runs the same checks with the redirect switch on. The Please Clarify page does not name Grill Them, except in one small footer link.
 
 ## 10-second demo
 
@@ -37,6 +37,7 @@ Sign in with Google to open the Clarification Hub at https://grillthem.app/app. 
 | MCP server: `ask_for_clarification`, `get_clarification` | Live |
 | Webhook contacts: an account with a key sends a clarification to the webhook of its own contact (for example, a webhook that wakes a Grok bot) | Live |
 | Please Clarify landing page `/clarify` and the brand funnel comparison `/clarify/stats` | Live |
+| Please Clarify answer page in its own light look, and the sample at `/clarify/sample`. The sample stays in the browser and creates no Clarification. Sample wording lives in `lib/clarify/samples.json`. | Live |
 | Slack in-channel app, Linear auto-handoff, custom domains | Coming next |
 
 ## Architecture

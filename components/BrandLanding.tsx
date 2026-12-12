@@ -208,7 +208,9 @@ function ChatCard() {
   );
 }
 
-export default function BrandLanding({ variant }: { variant: BrandVariant }) {
+// `sample` is the Please Clarify visitor's sample question and `clarifyHost` says the request came to a
+// pleaseclarify.* host. The Grill Them page uses neither.
+export default function BrandLanding({ variant, sample, clarifyHost }: { variant: BrandVariant; sample?: string; clarifyHost?: boolean }) {
   const lastView = useRef<BrandVariant | null>(null);
   useEffect(() => {
     if (lastView.current !== variant) trackBrandEvent(variant, "page_view");
@@ -216,7 +218,7 @@ export default function BrandLanding({ variant }: { variant: BrandVariant }) {
   }, [variant]);
   return <div data-brand={variant} onClickCapture={event => {
     if (event.target instanceof Element && event.target.closest("[data-signin] button")) trackBrandEvent(variant, "signup");
-  }}>{variant === "please-clarify" ? <ClarifyLanding /> : <GrillLanding />}</div>;
+  }}>{variant === "please-clarify" ? <ClarifyLanding sample={sample} clarifyHost={clarifyHost} /> : <GrillLanding />}</div>;
 }
 
 function GrillLanding() {

@@ -1,0 +1,70 @@
+{
+  "note": "Please Clarify sample questions. Each new visitor is given one at random and keeps it. The landing page card, the sample page and \"See another sample\" all read this file. Edit the wording here.",
+  "samples": [
+    {
+      "id": "counters",
+      "from": "Maya",
+      "role": "your architect",
+      "question": "Which finish should we spec for the kitchen counters?",
+      "context": "We order the slabs on Friday.",
+      "options": [
+        "Honed quartz",
+        "Soapstone",
+        "Butcher block"
+      ],
+      "landingSettled": "Honed quartz"
+    },
+    {
+      "id": "permit",
+      "from": "Maya",
+      "role": "your architect",
+      "question": "Are you happy for us to submit the permit drawings as they are?",
+      "context": "The full set is in the folder I shared on Tuesday.",
+      "options": [
+        "Yes, submit them",
+        "I have one change",
+        "Not yet"
+      ],
+      "landingSettled": "Yes, submit them"
+    },
+    {
+      "id": "extension",
+      "from": "Priya",
+      "role": "your accountant",
+      "question": "Should we file on time with what we have, or ask for an extension?",
+      "context": "Two of your forms have not arrived yet.",
+      "options": [
+        "File on time",
+        "Ask for an extension",
+        "Call me first"
+      ],
+      "landingSettled": "Ask for an extension"
+    },
+    {
+      "id": "workshop",
+      "from": "Daniel",
+      "role": "your consultant",
+      "question": "Which topic should our first workshop cover?",
+      "context": "I am planning the agenda this week.",
+      "options": [
+        "Pricing",
+        "The hiring plan",
+        "The sales process"
+      ],
+      "landingSettled": "Pricing"
+    },
+    {
+      "id": "logo",
+      "from": "Ines",
+      "role": "your designer",
+      "question": "Which logo direction should we take forward?",
+      "context": "Both are in the deck I sent on Monday.",
+      "options": [
+        "The wordmark",
+        "The monogram",
+        "One more round, please"
+      ],
+      "landingSettled": "The wordmark"
+    }
+  ]
+}
