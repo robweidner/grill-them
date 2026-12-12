@@ -65,7 +65,7 @@ Make a list of names for each place. Show the list to the person before any chan
 | The functions only | `prd_supabase`, a branch config of `prd` |
 | The web app only | `prd_vercel`, a branch config of `prd` |
 
-Leave out the names that a platform writes. `docs/secrets.md` lists them. A function secret cannot have a name that starts with `SUPABASE_`, so such a name must not be in `prd` or in `prd_supabase`.
+Leave out the names that a platform writes. `docs/secrets.md` lists them, and its notes give the exceptions. A function secret cannot have a name that starts with `SUPABASE_`, so such a name must not be in `prd` or in `prd_supabase`.
 
 The list has names only. Do not add example values.
 
@@ -89,7 +89,7 @@ You do these tasks:
 - Before the person creates a sync, do the comparison in "Before you create a sync" in `docs/secrets.md`. Do it one time for each sync: `prd_supabase` with the Supabase project, and `prd_vercel` with the Vercel project. A sync starts when the person creates it. Give the person the names that are in the two lists of that sync, and ask who owns each one.
 - If the person deletes a sync, tell them to select the option that keeps the values at the destination. Deletion of those values is a separate decision that the person makes.
 - Keep `doppler.yaml` correct. It has the project name and the config `dev`. It has no values.
-- Do the checks in step 5.
+- Do the checks in section 5 of this skill.
 
 ## 4. Add, rotate or remove a name
 
@@ -101,9 +101,17 @@ To add a name:
 2. Before the person adds the name, list the names at each destination that the config reaches. A name in `prd` reaches the two destinations.
 3. If the name is at a destination already, tell the person and ask who owns it. An active sync can replace that value. Continue only when the person says that Doppler must own the name.
 4. Ask the person to enter the value.
-5. Add the name to the table in `docs/secrets.md` in the same pull request as the code that reads it.
+5. After the sync, check the name at the destination, as in section 5 of this skill. If the web app reads the name, ask the person to deploy the web app again.
+6. Add the name to the table in `docs/secrets.md` in the same pull request as the code that reads it.
 
-The rotation steps below are for a value that an issuer gives the person. For `FORWARD_SECRET` and `CALLER_HASH_SECRET`, read "Values that you make yourself" in `docs/secrets.md`. That section sends the person to the steps in `supabase/README.md`. The safety rules of this skill apply there too.
+The rotation steps below are for a value that an issuer gives the person. They are not for `FORWARD_SECRET` and `CALLER_HASH_SECRET`. For those two names, read "Values that you make yourself" in `docs/secrets.md`. `supabase/README.md` has a procedure for `FORWARD_SECRET`. For `CALLER_HASH_SECRET` it has no procedure. It says what a change does.
+
+Before a change of `FORWARD_SECRET`, ask the person which case applies:
+
+- A planned change. The old value is still secret. The procedure in `supabase/README.md` uses `FORWARD_SECRET_PREVIOUS` for a short time.
+- The old value is no longer secret. Do not tell the person to set `FORWARD_SECRET_PREVIOUS`. List the names in `prd_supabase` and at Supabase. If `FORWARD_SECRET_PREVIOUS` is there, tell the person. The person removes it.
+
+If the person is not sure which case applies, do not select a case for them. Tell them the difference. The safety rules of this skill apply in the two cases. Do not read or copy the old value. The person copies it in the dashboard.
 
 To rotate a value:
 
@@ -113,10 +121,10 @@ To rotate a value:
 4. If a candidate with the state "migrate" reaches Supabase, record the digest of the name before the person changes Doppler. This is the baseline.
 5. Ask the person to enter the new value in the candidates with the state "migrate" only. If the web app gets the name from one of them, ask the person to deploy the web app again.
 6. Do the rotation checks in section 5 of this skill.
-7. Before the person cancels the old value, show the full list of candidates with the state of each one. Include the candidates that did not change. Each candidate must be in one of two states. A migrated candidate has the evidence from the rotation checks, or the fallback that the person selected. An independent candidate has the confirmation of the person.
-8. If one candidate is unknown, tell the person to keep the old value active. Do not tell the person to cancel the old value. The fallback in `docs/secrets.md` does not apply to an unknown candidate.
+7. Before the person cancels the old value, show the full list of candidates with the state of each one. Include the candidates that did not change. Each candidate must be in one of two states. A migrated candidate has the evidence from the rotation checks, or the fallback that the person selected. A candidate that reaches no destination, for example `dev`, is migrated when the person says that they entered the new value there. An independent candidate has the confirmation of the person.
+8. If one candidate is unknown, tell the person to keep the old value active. Do not tell the person to cancel the old value. Do not tell the person to enter the new value in that candidate. The person first finds out which credential it holds. The fallback in `docs/secrets.md` does not apply to an unknown candidate.
 
-To remove a name, search the code first. If a file reads the name, stop and tell the person. If no file reads it, ask the person to delete it in Doppler.
+To remove a name, search the code first. If a file reads the name, stop and tell the person. If no file reads it, ask the person to delete it in Doppler. Then check that the name is gone at the destination. If the web app read the name, ask the person to deploy the web app again.
 
 ## 5. Check a sync
 

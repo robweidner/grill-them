@@ -21,7 +21,7 @@ This page holds names only. Do not put a value in this repository, in an issue o
 | --- | --- | --- | --- | --- |
 | `BASE_URL` | Functions | public | `prd_supabase` | The address of your web app. The functions use it to build answer links. Set it for your own deployment. If it is not set, the functions use the address in the code. |
 | `CALLER_HASH_SECRET` | Functions | secret | `prd_supabase` | Required. The functions use it as the key for the hash of a caller address in the limits on creation. Without it, each create returns an error that names this secret. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
-| `FORWARD_SECRET_PREVIOUS` | Functions | secret | `prd_supabase` | Set it only while you change `FORWARD_SECRET`. It holds the old value. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
+| `FORWARD_SECRET_PREVIOUS` | Functions | secret | `prd_supabase` | Leave it unset in normal operation. The procedure for a planned change of `FORWARD_SECRET` sets it for a short time. Do not set it when the old value is no longer secret. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 | `CREATE_LIMIT_ANONYMOUS`, `CREATE_LIMIT_ACCOUNT`, `CREATE_LIMIT_EMAIL` | Functions | public | `prd_supabase` | Optional. They are the three numbers for the limits on creation. The code has a default for each. |
 | `MCP_API_KEY` | Functions | secret | `prd_supabase` | Optional. When it is set, the `mcp` function refuses a tool call that does not send this key. |
 | `RESEND_API_KEY` | Functions | secret | `prd_supabase` | Optional. Without it, the functions send no email. |
@@ -35,7 +35,7 @@ This page holds names only. Do not put a value in this repository, in an issue o
 | `AI_GATEWAY_MODEL` | Functions and web app | public | `prd` | Optional. The model id. The code has a default. |
 | `GRILL_THEM_FUNCTIONS_URL` | Web app | public | `prd_vercel` | The address of your functions. Set it for your own deployment. If it is not set, the web app uses the address in the code. |
 | `CLARIFY_REDIRECT_ORIGIN` | Web app | public | `prd_vercel` | Optional. The redirect switch that `README.md` describes. |
-| `CALLER_ADDRESS_HEADER` | Web app | public | None on Vercel | You need it only on a web host that is not Vercel. Set it at that host. On Vercel the web app ignores it. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
+| `CALLER_ADDRESS_HEADER` | Web app | public | None on Vercel | You need it only on a web host that is not Vercel. Set it at that host. The web app ignores it when `VERCEL` is `1`. See the note on `VERCEL` below and [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 
 `lib/cloud/email.ts` also reads the two `RESEND_*` names, but no web app route uses that file.
 
@@ -43,7 +43,7 @@ The scripts in `scripts/` and the tests read some other names for local runs. Th
 
 ### Names a platform writes
 
-Do not put these names in Doppler. A platform or the framework sets them.
+A platform or the framework sets these names. Do not put them in Doppler. The notes below give the exceptions.
 
 | Name | Read by | Kind | Who writes it |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@ Do not put these names in Doppler. A platform or the framework sets them.
 | `SUPABASE_URL` | Web app | public | The Supabase integration for Vercel. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Web app | secret | See the note below. |
 | `NODE_ENV` | Web app | public | Next.js sets it. Do not set it yourself. |
-| `VERCEL` | Web app | public | Vercel sets it. Never set it on a different host. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
+| `VERCEL` | Web app | public | Vercel sets it to `1` when the project exposes the system environment variables. See the note below. Never set it on a different host. See [`supabase/README.md`](../supabase/README.md#limits-on-creation). |
 
 Notes:
 
@@ -62,6 +62,7 @@ Notes:
 - The server routes of the web app read `SUPABASE_SERVICE_ROLE_KEY`. On 2026-12-12 the Supabase integration page for Vercel did not list this name. Look in your Vercel project. If the name is not there, set it in Vercel or in `prd_vercel`. Do not put it in `prd`.
 - If you do not use the Supabase integration for Vercel, set the four Supabase names of the web app yourself, in Vercel or in `prd_vercel`.
 - Set the two `NEXT_PUBLIC_*` names for your own project. If they are not set, the web app uses the values in `lib/supabase.ts`.
+- `VERCEL` is a system environment variable. [Vercel's documentation](https://vercel.com/docs/environment-variables/system-environment-variables) says that it shows that the system environment variables are exposed to the deployments of the project. A setting of the Vercel project turns this on or off. The web app reads the caller address from Vercel's header only when `VERCEL` is `1`. With the setting off, the web app handles a request as it does on a different host. Make sure that the setting is on for your project.
 
 ## Recommended Doppler layout
 
@@ -88,15 +89,17 @@ Create two syncs:
 | `prd_supabase` | The function secrets of your Supabase project |
 | `prd_vercel` | The Production environment of your Vercel project |
 
-Continuous integration needs no sync. The `check` workflow uses no secrets.
+Continuous integration needs no sync. The `check` workflow reads no name from this page and no repository secret.
 
 ## First-time setup
 
 A person does the steps that enter a value or give access. An agent can help with the other steps. The skill in `skills/grill-them-secrets` gives the rules for an agent.
 
+These steps are for the names and the syncs only. [`supabase/README.md`](../supabase/README.md#deploy-order) has the migrations and the deploy order. Read it too. It says which names you must set before a deploy.
+
 1. Create a Doppler project. Use the name `grill-them`, or change `project` in `doppler.yaml`.
 2. Under `prd`, create the branch configs `prd_supabase` and `prd_vercel`.
-3. Enter each value in the config that the table recommends. Use the Doppler dashboard.
+3. Enter each value that your deployment needs, in the config that the table recommends. Use the Doppler dashboard. The table says which names are optional and which name you leave unset.
 4. Do the comparison in [Before you create a sync](#before-you-create-a-sync) for each of the two syncs.
 5. Create the Supabase sync from `prd_supabase`. Doppler asks for a Supabase personal access token. Create the token yourself. Paste it into Doppler.
 6. Create the Vercel sync from `prd_vercel`. Select the Production environment. Doppler needs one sync for each Vercel environment. Doppler also asks for a Vercel variable type. Read [Doppler's Vercel page](https://docs.doppler.com/docs/vercel) before you select one.
@@ -183,7 +186,7 @@ Do not cancel the old value before step 9. A place that still holds the old valu
    - The candidate is migrated. It holds the new value. If it reaches a destination, one of two things is true. You have the evidence from step 7 for that destination, or the person selected the fallback for it. A candidate that reaches no destination, for example `dev`, is migrated when the person entered the new value there.
    - The candidate is independent. The person confirmed that it holds a different credential.
 
-   If one candidate is unknown, keep the old value active. A person finds out which credential that candidate holds. If nobody can find out, the person decides: enter the new value there, or keep the old value active.
+   If one candidate is unknown, keep the old value active. Do not enter the new value in that candidate. A person finds out which credential the candidate holds, for example from the person who set it. That person then gives the candidate a state. If the state is "migrate", do steps 4 to 7 for that candidate.
 9. Cancel the old value at its source. Then use the features that read the name, on each side.
 
 ### If the digest did not change
@@ -211,14 +214,28 @@ The fallback replaces the evidence of step 7 only. It does not replace step 8. D
 
 ### Values that you make yourself
 
-`FORWARD_SECRET` and `CALLER_HASH_SECRET` have no issuer. You make each value yourself. To change one of them, follow the steps in [`supabase/README.md`](../supabase/README.md#limits-on-creation). That file also says what each change does to the limits on creation.
+`FORWARD_SECRET` and `CALLER_HASH_SECRET` have no issuer. You make each value yourself. The steps in [Rotate a value](#rotate-a-value) are not for these two names.
 
-These points apply when you follow those steps with the layout on this page:
+[`supabase/README.md`](../supabase/README.md#limits-on-creation) is the guide for the two names:
+
+- For `FORWARD_SECRET`, that file has a procedure. Find the line "To change `FORWARD_SECRET`". This page does not repeat the procedure.
+- For `CALLER_HASH_SECRET`, that file has no procedure. It says what a change does: the counts of callers with no credential start again. Read the entry for `CALLER_HASH_SECRET` in its list "Secrets" before you change the value.
+
+The procedure for `FORWARD_SECRET` has two cases. Find your case before you start.
+
+| Case | What to do with `FORWARD_SECRET_PREVIOUS` |
+| --- | --- |
+| A planned change. The old value is still secret. | The procedure sets it for a short time and then removes it. |
+| The old value is no longer secret. | Do not set it. If the name is in `prd_supabase` or at Supabase already, remove it. While the name holds the old value, the functions accept a signature made with the old value. |
+
+These points apply when you use the layout on this page:
 
 - A function secret is a name in `prd_supabase` or in `prd`. A variable in the web app's environment is a name in `prd_vercel` or in `prd`.
-- `FORWARD_SECRET` is in `prd`, so one change goes to the two destinations. Enter `FORWARD_SECRET_PREVIOUS` in `prd_supabase` first. Check that this name is at Supabase. Then change `FORWARD_SECRET`.
-- Before the change, list the candidates as in step 2 of [Rotate a value](#rotate-a-value). A branch config with its own value does not get a change from `prd`.
-- When the steps tell you to remove `FORWARD_SECRET_PREVIOUS`, delete it in `prd_supabase`. Then check that the name is gone at Supabase.
+- `FORWARD_SECRET` is in `prd`, so one change in Doppler goes to the two destinations. The web app uses the new value after its next deployment.
+- In a planned change, the procedure sets `FORWARD_SECRET_PREVIOUS` before it changes `FORWARD_SECRET`. Keep that order. Check that `FORWARD_SECRET_PREVIOUS` is at Supabase before you change `FORWARD_SECRET` in `prd`.
+- `CALLER_HASH_SECRET` is in `prd_supabase` only.
+- Before a change, list the candidates as in step 2 of [Rotate a value](#rotate-a-value). A branch config with its own value does not get a change from `prd`. If the old value is no longer secret, a candidate that keeps the old value keeps it in use.
+- When you remove `FORWARD_SECRET_PREVIOUS`, delete it in `prd_supabase`. Then check that the name is gone at Supabase.
 - A person enters and removes each value in the Doppler dashboard.
 
 ## Remove a name
@@ -242,7 +259,7 @@ Check each sync with its own config and its own destination. The table in [Befor
 - At Vercel, the project settings list the variable names for each environment. Compare the names with the list from `prd_vercel`. A name in that list shows that the variable is there. It does not show which value the variable holds. Do not run `vercel env pull`. It writes the values to a file.
 - Then use the feature that reads the name, on your own deployment. A feature that fails tells you to look for the cause. A wrong value is one possible cause. Other causes are possible, for example a deployment that is not new or a fault at the service that gives the key. During a rotation, a feature that works does not show which value the host holds. See [Rotate a value](#rotate-a-value).
 
-Do not run `doppler secrets` without `--only-names`. Do not run `doppler secrets download`. Both print values.
+Do not run `doppler secrets` without `--only-names`. It prints values. Do not run `doppler secrets download`. It prints the values or writes them to a file.
 
 ## What the sync does
 
@@ -257,6 +274,7 @@ The documentation says:
 - `doppler secrets --only-names` prints names only. ([Accessing secrets](https://docs.doppler.com/docs/accessing-secrets))
 - Functions read a new secret immediately. A custom secret name cannot start with `SUPABASE_`. ([Supabase function secrets](https://supabase.com/docs/guides/functions/secrets))
 - A changed Vercel variable applies only to a new deployment. ([Vercel environment variables](https://vercel.com/docs/environment-variables))
+- `VERCEL` shows that the system environment variables are exposed to the deployments of the project. Its example value is `1`. It is there at build time and at run time. ([Vercel system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables))
 - The Supabase integration writes its own variables to the Vercel project. ([Supabase on the Vercel Marketplace](https://supabase.com/docs/guides/integrations/vercel-marketplace))
 
 The maintainers saw the behaviour below in December 2026. The documentation did not state it on that date. Check it in your own project.
