@@ -14,27 +14,57 @@ The `grill` function limits how many clarifications one caller creates in one ho
 | No API key and no session | Caller address | 30 | `CREATE_LIMIT_ANONYMOUS` |
 | Account, by key or by session | Account | 120 | `CREATE_LIMIT_ACCOUNT` |
 | Account, clarifications marked for mail | Account | 20 | `CREATE_LIMIT_EMAIL` |
+| The demo (`source: "try_it"`) | All callers together | 60 | None. The number is fixed. |
 
-The count runs before any webhook, mail or paid model call. A refused create returns status 429 with `error: "rate_limited"`, a `detail` sentence, `retry_after_seconds`, and a `Retry-After` header.
+The function reserves each create before any webhook, mail or paid model call. A refused create returns status 429 with `error: "rate_limited"`, a `detail` sentence, `retry_after_seconds`, and a `Retry-After` header. Both give the same whole number of seconds, from 1 to 3600. A demo create also counts for its caller address. When the demo is full, the create returns status 429 with `error: "try_it_rate_limited"`.
 
 How the numbers work:
 
-- Each number is approximate. The function counts the creates of the last hour and then writes the new one, in two steps.
+- The database function `reserve_create` counts the last hour and reserves the new create in one transaction. It locks each count that it reads until the transaction ends. Creates that arrive at the same moment wait for each other, so they cannot pass a limit together.
+- When a create counts in two places, such as an account and its mail, the function reserves it in both places or in neither.
+- The hour moves with the clock. No count starts again at midnight.
+- A reservation stays when a later step of the create fails. A count can then be higher than the number of clarifications. It is never lower.
 - The number for mail counts each create that the function marks for mail. The function marks a create when it has a mail provider key and the create names an email address, a contact with an email address, or a recipient with an account. A marked create counts also when no mail goes out, for example when the recipient turned mail off or the provider refused the message.
+- The table `create_reservations` holds one row for each reservation: the name of the count and the time. A job deletes each row that is older than one hour. The job runs every ten minutes.
 
 Secrets:
 
-- `CALLER_HASH_SECRET` (function secret, required): a long random value. Without it, every create returns status 500 and names this secret. The function does not store a caller address. It stores an HMAC of the address in `grills.caller_hash`, with a key made from this secret and the UTC date. IPv4 counts the full address and IPv6 counts the /64. The key changes each UTC day, so a hash cannot be linked across days, and the count for a caller with no credential starts again at 00:00 UTC.
-- `FORWARD_SECRET` (function secret and web app environment, same value): a second long random value. It is never the service-role key. The `grill` function sees the web app and the `mcp` function as the caller. They pass the caller address on in `x-grill-caller-address`, with this secret in `x-grill-forward-secret`. The `grill` function ignores a forwarded address that comes without the secret.
+- `CALLER_HASH_SECRET` (function secret, required): a long random value. Without it, every create returns status 500 and names this secret. The function does not store a caller address. It stores an HMAC of the address, with this secret as the key. IPv4 counts the full address and IPv6 counts the /64. The key holds no date, so the count holds across midnight. The trade-off is this: while the secret stays the same, one address always gives the same hash. The job deletes each hash when it is older than one hour, so the database holds a hash for 70 minutes at most. When you change this secret, the counts of callers with no credential start again.
+- `FORWARD_SECRET` (function secret and web app environment, same value): a second long random value. It is never the service-role key. The `grill` function sees the web app and the `mcp` function as the caller. They pass the caller address on in `x-grill-caller-address`, and they sign it in `x-grill-forward-signature`. The signature is the time in seconds and an HMAC-SHA256 of that time and the address, with this secret as the key. No request carries the secret itself. The `grill` function accepts a signature for 60 seconds before and after its time, and only for the address that it signs. It ignores a forwarded address that has no such signature. The clock of the web host and the clock of the functions must agree within those 60 seconds.
+- `FORWARD_SECRET_PREVIOUS` (function secret, only while you change `FORWARD_SECRET`): the old value. The functions accept a signature made with either value.
 - `CALLER_ADDRESS_HEADER` (web app environment, only on a host other than Vercel): the request header in which your host puts the caller address and replaces any value that the caller sent. On Vercel the web app reads `x-vercel-forwarded-for` and ignores this value. With no header named, the web app vouches for no address. Never set `VERCEL` on another host. With `VERCEL=1` the forwarder trusts `x-vercel-forwarded-for`, and on another host the caller can send that header.
 - The three numbers in the table (function secrets, optional).
 
+To change `FORWARD_SECRET`:
+
+1. Set the function secret `FORWARD_SECRET_PREVIOUS` to the current value. Then set the function secret `FORWARD_SECRET` to the new value. The functions read a new secret at once.
+2. Set `FORWARD_SECRET` in the web app's environment to the new value. Deploy the web app.
+3. Remove the function secret `FORWARD_SECRET_PREVIOUS`.
+
+If the value is no longer secret, do not use `FORWARD_SECRET_PREVIOUS`. Set the new value in both places. Until the web app runs with the new value, each caller that comes through the web app shares one count.
+
 A caller that no forwarder vouches for shares one count with every other such caller. That is the safe default: a caller cannot leave the count. Today this covers every request that goes straight to the functions address, because `edgeAddress` in `functions/_shared/backend.ts` returns no address. To count those callers apart, measure which address header the Supabase edge sets itself:
 
-1. On a test project, deploy a function that returns its request headers: `Deno.serve((req) => Response.json(Object.fromEntries(req.headers)));`
+1. On a test project, deploy the function below. It returns the name of each request header. It returns a value only when the value is a list of addresses, so it shows no key, token or signature.
+
+   ```ts
+   const address = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7})$/i;
+   Deno.serve((req) =>
+     Response.json(
+       Object.fromEntries(
+         [...req.headers].map(([name, value]) => [
+           name,
+           value.split(",").every((part) => address.test(part.trim())) ? value : "(hidden)",
+         ]),
+       ),
+     )
+   );
+   ```
+
 2. Call it straight at the functions address from two networks, each time with and without a forged header, for example `curl -H "X-Forwarded-For: 198.51.100.9" https://<test ref>.supabase.co/functions/v1/<name>`.
-3. Make the same calls through a web deployment that has `GRILL_THEM_FUNCTIONS_URL` set to the test project. A temporary rewrite to the test function is enough.
+3. Make the same calls through a web deployment that has `GRILL_THEM_FUNCTIONS_URL` set to the test project. A temporary rewrite to the test function is enough. Give that deployment its own `FORWARD_SECRET` value, not the value of a live service.
 4. Find the one header entry that always holds the real address of the direct caller and never the forged value. Return that entry from `edgeAddress`. If there is no such entry, leave the function as it is.
+5. Delete the test function.
 
 ## Deploy order
 
@@ -44,30 +74,20 @@ Before the first stage, set the function secret `LEGACY_WEBHOOK_USER_IDS` to the
 
 1. Deploy the `grill` and `mcp` functions from the last commit before the limits. `git log --oneline -1 --diff-filter=A -- supabase/migrations/20261211231806_grills_create_limits.sql` names the commit that adds the limits. Deploy from its parent.
 2. Run the hosted check from that same commit: `node scripts/eval.mjs`. When it passes, push the branch.
-3. Apply the migration `20261211231806_grills_create_limits.sql` by the rules in Migrations. Then do the checks in "Owner checks after the migration".
+3. Apply the migration `20261211231806_grills_create_limits.sql` by the rules in Migrations. It adds one table, one function and one job. It changes no existing table and takes no lock on one. The functions that are live do not use the new objects. After the apply, run `scripts/compare-schema.sh` again, with a comparison database built from every file. It must report no difference.
 4. Set `CALLER_HASH_SECRET` and `FORWARD_SECRET` as function secrets. Set `FORWARD_SECRET` in the web app's environment to the same value. Then deploy the web app, which holds the forwarder. The functions that are live ignore the new headers.
-5. Deploy the functions with the limits, after the forwarder is live. Without the forwarder, every caller that comes through the web app shares one count.
-6. Run the hosted check again, from the commit that you deployed. Set `EVAL_SESSION_TOKEN` to the access token of a signed-in test account, and the check also proves that a signed-in account cannot read the two columns. Then do the check in "Owner check after the functions with the limits".
+5. Deploy the functions with the limits, after the migration and after the forwarder is live. Without the migration, every create returns status 500, because the function `reserve_create` does not exist. Without the forwarder, every caller that comes through the web app shares one count.
+6. Run the hosted check again, from the commit that you deployed. Set `EVAL_SESSION_TOKEN` to the access token of a signed-in test account, and the check also proves that a signed-in account cannot read the table or call the function. Then do the owner check below.
 
-A rollback is a function redeploy. The columns stay.
-
-### Owner checks after the migration
-
-Do these checks before you deploy the functions with the limits.
-
-1. Sign in as an asker in one browser and as a recipient in another.
-2. Load the Outbox and the Inbox in each. Both lists must load.
-3. Open the browser's developer tools on the Realtime WebSocket (`/realtime/v1/websocket`). Send one clarification from the asker to the recipient, with the functions that are live. Answer it as the recipient.
-4. See the live update arrive as a WebSocket message. A list that changes is not enough, because the hub also polls.
-5. Read the row in that message. It must hold neither `caller_hash` nor `emailed`. Realtime sends a subscriber only the columns that its role can read. This check confirms it. Do not change the Realtime publication for it.
+A rollback is a redeploy of the functions from the first stage. The table, the function and the job stay. The functions of the first stage do not use them.
 
 ### Owner check after the functions with the limits
 
-Make one create with no key. It must succeed. That create writes `caller_hash`, so it proves the insert into the new columns.
+Make one create with no key. It must succeed. That create calls `reserve_create`, so it proves the function and the table.
 
 ## Migrations
 
-The files in `migrations/` build the whole schema on a new project. The first seven carry the versions and names of the deployed project's migration history, and each of them holds the statement that the history stores for its version. The CLI decides what to apply by version only, so a project that has these seven versions gets nothing from them. Later files are new changes, such as the two columns for the limits on creation.
+The files in `migrations/` build the whole schema on a new project. The first seven carry the versions and names of the deployed project's migration history, and each of them holds the statement that the history stores for its version. The CLI decides what to apply by version only, so a project that has these seven versions gets nothing from them. Later files are new changes, such as the table and the function for the limits on creation.
 
 Rules:
 
@@ -76,14 +96,26 @@ Rules:
 - Make no schema change on a deployed project through the SQL editor or an MCP tool.
 - Before each apply to a deployed project, run `scripts/compare-schema.sh`. It compares a database built from these files with the deployed schema and then names the dry-run command. Apply only when the comparison is empty and the dry run lists exactly the new file.
 
-Tests for the functions are in `functions/tests/`. They need no database and no network:
+How the migration for the limits builds its index: the file creates the table and the index in one transaction. No other session can see the table before the transaction ends, so the build blocks no write. Both ways to apply a file accept this form: `supabase db push`, and the Supabase GitHub integration. The integration runs each file in one transaction, so a file with `create index concurrently` fails there.
+
+## Tests
+
+Tests for the functions are in `functions/tests/`. They need no database and no network. A stand-in in memory answers the database calls:
 
 ```bash
 deno test --no-prompt --allow-env --allow-read supabase/functions/tests/
 ```
 
-The test for the web app's part of the limits needs no network either:
+The test for the migration of the limits needs `psql` and a PostgreSQL server on this machine. It makes a database, applies the migration, calls `reserve_create` from many sessions at the same moment, and drops the database. It refuses a host that is not this machine:
+
+```bash
+PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=postgres scripts/test-create-reservations.sh
+```
+
+The test for the web app's part of the limits needs no network. `npm run check` runs it:
 
 ```bash
 node --import ./lib/core/adapters/ts-resolve.mjs --test lib/cloud/caller-address.test.ts
 ```
+
+The `check` workflow runs all three on each pull request.

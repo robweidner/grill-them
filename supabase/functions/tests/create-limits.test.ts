@@ -8,9 +8,11 @@ import {
   create,
   forwarded,
   outbound,
+  reservations,
   reset,
   settle,
   shared,
+  sign,
   tables,
   tool,
 } from "./harness.ts";
@@ -24,6 +26,7 @@ const OFFICE = "203.0.113.6";
 const ask = { asker: "Test agent", question: "Which size?", options: ["S", "M"] };
 const SECRETS = [
   "AI_GATEWAY_API_KEY",
+  "FORWARD_SECRET_PREVIOUS",
   "CREATE_LIMIT_ANONYMOUS",
   "CREATE_LIMIT_ACCOUNT",
   "CREATE_LIMIT_EMAIL",
@@ -54,6 +57,10 @@ function assertRefused(res: Awaited<ReturnType<typeof create>>, words: string) {
   assert(Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600, `retry_after_seconds: ${seconds}`);
   assertEquals(res.headers.get("retry-after"), String(seconds), "Retry-After header");
 }
+
+// The buckets that hold a reservation, one entry for each row.
+const buckets = () => tables.create_reservations.map((row) => String(row.bucket));
+const addressBucketOf = async (address: string | null) => "address:" + await callerHash(address);
 
 const mailSent = () => outbound.filter((request) => request.url.startsWith("https://api.resend.com/")).length;
 
@@ -109,13 +116,13 @@ Deno.test("the count ignores source and includes the demo", async () => {
 Deno.test("the retry time follows the oldest create, and the caller can create again after it", async () => {
   setup({ CREATE_LIMIT_ANONYMOUS: "2" });
   await createTimes(2, ask, forwarded(HOME));
-  tables.grills[0].created_at = new Date(Date.now() - 50 * 60000).toISOString();
+  tables.create_reservations[0].created_at = new Date(Date.now() - 50 * 60000).toISOString();
   const res = await create(ask, forwarded(HOME));
   assertRefused(res, "limit of 2");
   const seconds = Number(res.json.retry_after_seconds);
   assert(seconds > 590 && seconds <= 600, `about ten minutes remain: ${seconds}`);
   assert(String(res.json.detail).includes("Try again in 10 minutes"), `detail: ${res.json.detail}`);
-  tables.grills[0].created_at = new Date(Date.now() - 61 * 60000).toISOString();
+  tables.create_reservations[0].created_at = new Date(Date.now() - 61 * 60000).toISOString();
   assertEquals((await create(ask, forwarded(HOME))).status, 201, "status after the oldest create left the hour");
 });
 
@@ -154,25 +161,70 @@ Deno.test("two callers behind a forwarder are counted apart, by the create call 
   assertEquals(third.data.error, "rate_limited", "the first address is over the limit through MCP");
   const other = await tool("ask_for_clarification", { question: ask.question }, forwarded(OFFICE));
   assertEquals(other.isError, false, "another address is not affected through MCP");
-  assertEquals(tables.grills[0].caller_hash, await callerHash(HOME), "the MCP function passed on the caller address");
-  assertEquals(tables.grills[2].caller_hash, await callerHash(OFFICE), "and the second caller address");
+  assertEquals(buckets()[0], await addressBucketOf(HOME), "the MCP function passed on the caller address");
+  assertEquals(buckets()[2], await addressBucketOf(OFFICE), "and the second caller address");
 });
 
-Deno.test("a forwarded address without the forwarding secret is ignored", async () => {
-  setup({ CREATE_LIMIT_ANONYMOUS: "2" });
-  const forged = (address: string, secret?: string) => ({
+Deno.test("a forwarded address without a good signature is ignored", async () => {
+  setup({ CREATE_LIMIT_ANONYMOUS: "7" });
+  const now = Math.floor(Date.now() / 1000);
+  const forged = (address: string, signature?: string) => ({
     "x-grill-caller-address": address,
-    ...(secret ? { "x-grill-forward-secret": secret } : {}),
+    ...(signature ? { "x-grill-forward-signature": signature } : {}),
   });
-  await createTimes(1, ask, forged("198.51.100.1"));
-  await createTimes(1, ask, forged("198.51.100.2", "a-guess"));
-  assertRefused(await create(ask, forged("198.51.100.3")), "limit of 2");
-  const viaTool = await tool("ask_for_clarification", { question: ask.question }, forged("198.51.100.4"));
-  assertEquals(viaTool.data.error, "rate_limited", "the MCP function ignores it too");
-  for (const address of ["198.51.100.1", "198.51.100.2"]) {
-    const hash = await callerHash(address);
-    assert(tables.grills.every((row) => row.caller_hash !== hash), `no row is counted for ${address}`);
+  // Each of these callers names its own address. None has a signature that the function accepts.
+  const attempts: [string, Record<string, string>][] = [
+    ["no signature", forged("198.51.100.1")],
+    ["a guess", forged("198.51.100.2", `${now}.${"0".repeat(64)}`)],
+    ["the secret itself in place of a signature", forged("198.51.100.3", "test-forward-secret")],
+    ["a signature made with another secret", forged("198.51.100.4", sign("198.51.100.4", "another-secret"))],
+    ["a good signature of another address", forged("198.51.100.5", sign(HOME))],
+    ["a good signature that is too old", forged("198.51.100.6", sign("198.51.100.6", undefined, now - 61))],
+    ["a good signature from the future", forged("198.51.100.7", sign("198.51.100.7", undefined, now + 61))],
+  ];
+  for (const [label, headers] of attempts) {
+    assertEquals((await create(ask, headers)).status, 201, `status of the create with ${label}`);
   }
+  assertRefused(await create(ask, forged("198.51.100.8")), "shared limit of 7");
+  const viaTool = await tool("ask_for_clarification", { question: ask.question }, forged("198.51.100.9"));
+  assertEquals(viaTool.data.error, "rate_limited", "the MCP function ignores it too");
+  const shared = await addressBucketOf(null);
+  assert(buckets().every((bucket) => bucket === shared), "every create is in the one shared count");
+});
+
+Deno.test("a signature is good for one minute, and for one address", async () => {
+  setup({ CREATE_LIMIT_ANONYMOUS: "5" });
+  const now = Math.floor(Date.now() / 1000);
+  const signed = (time: number) => ({
+    "x-grill-caller-address": HOME,
+    "x-grill-forward-signature": sign(HOME, undefined, time),
+  });
+  await createTimes(1, ask, signed(now - 50));
+  await createTimes(1, ask, signed(now + 50));
+  assertEquals(buckets(), Array(2).fill(await addressBucketOf(HOME)), "both creates count for the address");
+  // The same known answer is in lib/cloud/caller-address.test.ts, so the web app and the functions sign alike.
+  assertEquals(
+    sign("203.0.113.5", "test-forward-secret", 1900000000),
+    "1900000000.ad65112ee3bfca946e9b79fb8b90e2e3b59aba6304005a6f1e73516803467075",
+    "the signature of a known address at a known time",
+  );
+});
+
+Deno.test("while the forwarding secret changes, the function accepts the old value and the new one", async () => {
+  setup({ CREATE_LIMIT_ANONYMOUS: "5", FORWARD_SECRET_PREVIOUS: "the-old-secret" });
+  const signedWith = (secret: string) => ({
+    "x-grill-caller-address": HOME,
+    "x-grill-forward-signature": sign(HOME, secret),
+  });
+  await createTimes(1, ask, signedWith("the-old-secret"));
+  await createTimes(1, ask, signedWith("test-forward-secret"));
+  // The mcp function signs again with the new value, also when the caller came in with the old one.
+  const viaTool = await tool("ask_for_clarification", { question: ask.question }, signedWith("the-old-secret"));
+  assertEquals(viaTool.isError, false, "the MCP create is allowed");
+  assertEquals(buckets(), Array(3).fill(await addressBucketOf(HOME)), "all three creates count for the address");
+  Deno.env.delete("FORWARD_SECRET_PREVIOUS");
+  await createTimes(1, ask, signedWith("the-old-secret"));
+  assertEquals(buckets()[3], await addressBucketOf(null), "the old value is ignored after the change");
 });
 
 Deno.test("with no forwarder, no address header that a caller sends changes the count", async () => {
@@ -184,8 +236,8 @@ Deno.test("with no forwarder, no address header that a caller sends changes the 
   assertRefused(await create(ask, all), "Callers with no API key reached their shared limit of 3 clarifications in one hour.");
   const viaTool = await tool("ask_for_clarification", { question: ask.question }, all);
   assertEquals(viaTool.data.error, "rate_limited", "the MCP function reads none of them either");
-  const shared = await callerHash(null);
-  assert(tables.grills.every((row) => row.caller_hash === shared), "every row is in the one shared count");
+  const shared = await addressBucketOf(null);
+  assert(buckets().every((bucket) => bucket === shared), "every create is in the one shared count");
   assertEquals((await create(ask, forwarded(HOME))).status, 201, "a caller that a forwarder vouches for is counted apart");
 });
 
@@ -209,34 +261,116 @@ Deno.test("an IPv4 address counts alone, and an IPv6 address counts with its /64
   assertEquals((await create(ask, forwarded("2001:db8:1:3::1"))).status, 201, "another /64 is not affected");
 });
 
-Deno.test("the stored hash is not the address, and it changes with the UTC day and with the secret", async () => {
-  // The clock stands still at a date that is not today. Every hash below is made for that date,
-  // so only the address, the day and the secret can make two hashes differ.
-  const NOON = "2031-03-04T12:00:00Z";
-  const day = new Date(NOON);
+Deno.test("the stored hash is not the address, and it changes with the secret", async () => {
   setup();
-  await atTime(NOON, () => createTimes(1, ask, forwarded(HOME)));
-  const stored = String(tables.grills[0].caller_hash);
-  assert(/^[0-9a-f]{64}$/.test(stored), `the stored value is a hash: ${stored}`);
-  assert(!JSON.stringify(tables.grills[0]).includes(HOME), "the row does not hold the address");
-  assertEquals(stored, await callerHash(HOME, day), "the create stores the hash of the day on the clock");
-  assert(stored !== await callerHash(HOME), "the hash of today is another value");
-  assert(stored !== await callerHash(OFFICE, day), "another address gives another hash");
+  await createTimes(1, ask, forwarded(HOME));
+  const [stored] = buckets();
+  assert(/^address:[0-9a-f]{64}$/.test(stored), `the stored value is a hash: ${stored}`);
+  assertEquals(stored, await addressBucketOf(HOME), "the create stores the hash of the address");
+  assert(stored !== await addressBucketOf(OFFICE), "another address gives another hash");
+  assert(!JSON.stringify(tables).includes(HOME), "no table holds the address");
+  assert(!JSON.stringify(tables.grills).includes(stored.slice(8)), "the clarification does not hold the hash");
 
-  assertEquals(await callerHash(HOME, new Date("2031-03-04T00:00:00Z")), stored, "the start of that UTC day");
-  assertEquals(await callerHash(HOME, new Date("2031-03-04T23:59:59Z")), stored, "the end of that UTC day");
-  assert(await callerHash(HOME, new Date("2031-03-05T00:00:00Z")) !== stored, "the next UTC day");
-
-  // Same address, same day, another secret: in the helper and in a real create.
+  // Same address, another secret: in the helper and in a real create.
   try {
     Deno.env.set("CALLER_HASH_SECRET", "another-secret");
-    const other = await callerHash(HOME, day);
-    assert(/^[0-9a-f]{64}$/.test(other) && other !== stored, "another secret gives another hash");
-    await atTime(NOON, () => createTimes(1, ask, forwarded(HOME)));
-    assertEquals(tables.grills[1].caller_hash, other, "a create with another secret stores the other hash");
+    const other = await addressBucketOf(HOME);
+    assert(/^address:[0-9a-f]{64}$/.test(other) && other !== stored, "another secret gives another hash");
+    await createTimes(1, ask, forwarded(HOME));
+    assertEquals(buckets()[1], other, "a create with another secret stores the other hash");
   } finally {
     Deno.env.set("CALLER_HASH_SECRET", "test-caller-hash-secret");
   }
+});
+
+Deno.test("the count of a caller with no credential holds across midnight UTC", async () => {
+  setup({ CREATE_LIMIT_ANONYMOUS: "1" });
+  await atTime("2031-03-04T23:50:00Z", () => createTimes(1, ask, forwarded(HOME)));
+  const res = await atTime("2031-03-05T00:10:00Z", () => create(ask, forwarded(HOME)));
+  assertRefused(res, "limit of 1");
+  assertEquals(res.json.retry_after_seconds, 2400, "forty minutes remain, twenty minutes after the first create");
+  const last = await atTime("2031-03-05T00:49:59Z", () => create(ask, forwarded(HOME)));
+  assertEquals(last.json.retry_after_seconds, 1, "one second remains at the end of the hour");
+  const next = await atTime("2031-03-05T00:50:00Z", () => create(ask, forwarded(HOME)));
+  assertEquals(next.status, 201, "status one hour after the first create");
+  assertEquals(buckets()[0], buckets()[1], "both days give the same hash");
+});
+
+Deno.test("creates at the same moment cannot pass a limit together, by HTTP and by an MCP batch", async () => {
+  setup({ CREATE_LIMIT_ANONYMOUS: "3" });
+  const results = await Promise.all(Array.from({ length: 10 }, () => create(ask, forwarded(HOME))));
+  assertEquals(results.filter((res) => res.status === 201).length, 3, "creates allowed of 10 at the same moment");
+  assertEquals(results.filter((res) => res.status === 429).length, 7, "creates refused");
+  assertEquals(tables.grills.length, 3, "clarifications created");
+
+  // One MCP request with six create calls. The mcp function runs them at the same moment.
+  setup({ CREATE_LIMIT_ANONYMOUS: "2" });
+  const batch = Array.from({ length: 6 }, (_, id) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name: "ask_for_clarification", arguments: { question: ask.question } },
+  }));
+  const res = await call("mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...forwarded(HOME) },
+    body: JSON.stringify(batch),
+  });
+  const answers = (await res.json()).map((answer: { result: { isError: boolean } }) => answer.result.isError);
+  assertEquals(answers.filter((isError: boolean) => !isError).length, 2, "creates allowed in the batch of 6");
+  assertEquals(tables.grills.length, 2, "clarifications created by the batch");
+});
+
+Deno.test("creates of one account at the same moment cannot pass the account limit or the email limit", async () => {
+  setup({ CREATE_LIMIT_ACCOUNT: "4", CREATE_LIMIT_EMAIL: "2", RESEND_API_KEY: "test-mail-key", AI_GATEWAY_API_KEY: "test-model-key" });
+  const key = { authorization: "Bearer " + await addKey(ACCOUNT) };
+  // No options, so each allowed create waits for a paid model call between the count and the write.
+  const noOptions = { asker: "Test agent", question: "Which size?" };
+  const mail = await Promise.all(
+    Array.from({ length: 6 }, (_, i) => create({ ...noOptions, recipient_email: `r${i}@example.com` }, key)),
+  );
+  await settle();
+  assertEquals(mail.filter((res) => res.status === 201).length, 2, "creates with mail allowed of 6");
+  assertEquals(mailSent(), 2, "mail sent");
+  assertEquals(buckets().sort(), [`account:${ACCOUNT}`, `account:${ACCOUNT}`, `mail:${ACCOUNT}`, `mail:${ACCOUNT}`], "a refused create holds no place in the account count");
+  const plain = await Promise.all(Array.from({ length: 6 }, () => create(noOptions, key)));
+  assertEquals(plain.filter((res) => res.status === 201).length, 2, "creates with no mail allowed of 6, after the 2 with mail");
+  assertEquals(tables.grills.length, 4, "clarifications created");
+  const modelCalls = outbound.filter((request) => !request.url.startsWith("https://api.resend.com/")).length;
+  assertEquals(modelCalls, 4, "paid model calls, one for each allowed create");
+});
+
+Deno.test("the demo has one number for all callers, and a full demo does not stop other creates", async () => {
+  setup();
+  for (let i = 0; i < 60; i++) {
+    const res = await create({ source: "try_it" }, forwarded(`198.51.100.${i}`));
+    assertEquals(res.status, 201, `status of demo create ${i + 1}`);
+  }
+  const full = await Promise.all(Array.from({ length: 3 }, (_, i) => create({ source: "try_it" }, forwarded(`203.0.113.${50 + i}`))));
+  for (const res of full) {
+    assertEquals(res.status, 429, "status of a demo create after 60 in one hour");
+    assertEquals(res.json.error, "try_it_rate_limited", "error");
+  }
+  assertEquals(tables.grills.length, 60, "clarifications created");
+  assertEquals(buckets().filter((bucket) => bucket === "demo").length, 60, "places held in the demo count");
+  assert(!buckets().includes(await addressBucketOf("203.0.113.50")), "a refused demo create holds no place for its address");
+  assertEquals((await create(ask, forwarded("203.0.113.50"))).status, 201, "a create that is not the demo is still allowed");
+});
+
+Deno.test("when the database cannot reserve, the create fails and nothing leaves the service", async () => {
+  setup({ RESEND_API_KEY: "test-mail-key", AI_GATEWAY_API_KEY: "test-model-key" });
+  const key = { authorization: "Bearer " + await addKey(ACCOUNT) };
+  reservations.status = 500;
+  for (const headers of [forwarded(HOME), key]) {
+    const res = await create({ asker: "Test agent", question: "Which size?", ...(headers === key ? { recipient_email: "one@example.com" } : {}) }, headers);
+    assertEquals(res.status, 500, "status");
+    assertEquals(res.json.error, "db_error", "error");
+  }
+  const viaTool = await tool("ask_for_clarification", { question: ask.question }, forwarded(HOME));
+  assertEquals(viaTool.isError, true, "the MCP create fails too");
+  await settle();
+  assertEquals(tables.grills.length, 0, "clarifications created");
+  assertEquals(outbound.length, 0, "requests that left the service");
 });
 
 Deno.test("an account is counted on its own, with a key and with a signed-in session", async () => {
@@ -247,7 +381,7 @@ Deno.test("an account is counted on its own, with a key and with a signed-in ses
   await createTimes(1, { ...ask, source: "app" }, { ...session, ...forwarded(OFFICE) });
   assertRefused(await create(ask, key), "This account reached the limit of 3 clarifications in one hour");
   assertRefused(await create({ ...ask, source: "app" }, session), "This account reached the limit of 3");
-  assert(tables.grills.every((row) => row.caller_hash == null), "no hash is stored for an account");
+  assert(buckets().every((bucket) => bucket === "account:" + ACCOUNT), "an account is counted by its id, with no hash");
   const other = { authorization: "Bearer " + await addKey(OPERATOR) };
   assertEquals((await create(ask, other)).status, 201, "another account is not affected");
   assertEquals((await create(ask, forwarded(HOME))).status, 201, "a caller with no credential at that address is not affected");
@@ -267,7 +401,8 @@ Deno.test("an account reaches the lower limit for email, and a refused create se
   assertEquals(mailSent(), 2, "mail sent after the refused create");
   assertEquals(tables.grills.length, 2, "clarifications created");
   assertEquals((await create(ask, key)).status, 201, "a create that sends no mail is still allowed");
-  assertEquals(tables.grills.map((row) => row.emailed ?? null), [true, true, null], "the marker is set only for mail");
+  assertEquals(buckets().filter((bucket) => bucket === "mail:" + ACCOUNT).length, 2, "only the two creates with mail are in the email count");
+  assertEquals(buckets().filter((bucket) => bucket === "account:" + ACCOUNT).length, 3, "all three are in the account count");
 });
 
 Deno.test("a refused create calls no webhook, sends no mail and makes no paid model call, by HTTP and by MCP", async () => {
@@ -306,25 +441,27 @@ Deno.test("a refused create calls no webhook, sends no mail and makes no paid mo
   assertEquals(tables.grills.length, 0, "clarifications created");
 });
 
-Deno.test("a create that sends no mail sets no marker", async () => {
+Deno.test("a create that sends no mail is not in the email count", async () => {
   setup({ CREATE_LIMIT_EMAIL: "1" });
   const key = { authorization: "Bearer " + await addKey(ACCOUNT) };
   await createTimes(3, { ...ask, recipient_email: "one@example.com" }, key);
   await settle();
   assertEquals(mailSent(), 0, "mail sent with no mail provider key");
-  assert(tables.grills.every((row) => row.emailed == null), "no marker");
+  assert(buckets().every((bucket) => bucket === "account:" + ACCOUNT), "no place is held in the email count");
 });
 
-Deno.test("no reply and no webhook payload carries the hash or the marker", async () => {
+Deno.test("no reply, no webhook payload and no clarification carries the hash or a bucket", async () => {
   setup({ RESEND_API_KEY: "test-mail-key", WEBHOOK_GROK: "https://capture.example.com/hook", LEGACY_WEBHOOK_USER_IDS: OPERATOR });
+  const hash = await callerHash(HOME);
   const hidden = (label: string, value: unknown) => {
-    const text = JSON.stringify(value);
-    for (const word of ["caller_hash", "emailed"]) assert(!text.includes(word), `${label} does not carry ${word}`);
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    for (const word of [hash, "address:", "account:", "mail:", "create_reservations"]) {
+      assert(!text.includes(word), `${label} does not carry ${word}`);
+    }
   };
   const plain = await create(ask, forwarded(HOME));
-  assert(tables.grills[0].caller_hash, "the row holds the hash");
+  assertEquals(buckets(), ["address:" + hash], "the database holds the hash");
   hidden("the create reply", plain.json);
-  assert(!JSON.stringify(plain.json).includes(String(tables.grills[0].caller_hash)), "the create reply does not carry the hash value");
   const status = await call(`status?id=${plain.json.request_id}&r=${plain.json.read_token}`);
   hidden("the status reply", await status.json());
   hidden("the MCP result", (await tool("ask_for_clarification", { question: ask.question }, forwarded(HOME))).data);
@@ -333,12 +470,13 @@ Deno.test("no reply and no webhook payload carries the hash or the marker", asyn
   const sent = await create({ ...ask, recipient: "grok", recipient_email: "one@example.com" }, key);
   await settle();
   assertEquals(sent.json.webhook_source, "secret", "webhook_source");
-  assertEquals(tables.grills[2].emailed, true, "the row holds the marker");
+  assert(buckets().includes("mail:" + OPERATOR), "the database holds the place in the email count");
   hidden("the create reply of an account", sent.json);
   const owner = await call(`status?id=${sent.json.request_id}`, { headers: key });
   hidden("the status reply to the owner", await owner.json());
   assert(outbound.length >= 2, "the webhook and the mail went out");
   for (const request of outbound) hidden(`the request to ${new URL(request.url).host}`, request.body);
+  hidden("the clarifications table", tables.grills);
 });
 
 Deno.test("with no CALLER_HASH_SECRET, a create returns an error that names the secret", async () => {

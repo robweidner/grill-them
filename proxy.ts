@@ -6,11 +6,11 @@ import { clarifyRedirect } from "@/lib/cloud/domains";
 // The create paths. The functions limit creation for each caller address.
 const CREATE_PATHS = ["/api/grill", "/api/mcp"];
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, searchParams, search } = request.nextUrl;
   const headers = new Headers(request.headers);
   if (CREATE_PATHS.includes(pathname)) {
-    setForwardHeaders(headers, {
+    await setForwardHeaders(headers, {
       VERCEL: process.env.VERCEL,
       CALLER_ADDRESS_HEADER: process.env.CALLER_ADDRESS_HEADER,
       FORWARD_SECRET: process.env.FORWARD_SECRET,

@@ -13,8 +13,8 @@ import {
   hourlyLimit,
   identify,
   notify,
+  reserveCreate,
   rows,
-  secondsUntilCreateAllowed,
   UUID,
 } from "../_shared/backend.ts";
 import { postBuddyWebhook } from "../_shared/webhook.ts";
@@ -160,43 +160,57 @@ Deno.serve(async (req) => {
   const recipient_user_id = buddy?.linked_user_id ||
     (email ? (await rows("profiles", { email: "eq." + email, select: "id" }))[0]?.id : null) || null;
   // Create limits, for each hour. A caller with no credential is counted by address, an account by its id.
-  // Creates that send mail have a lower number. The count runs before any paid model call, mail or webhook.
+  // Creates that send mail have a lower number, and the demo has one number for all callers.
+  // One call to the database counts and reserves, before any paid model call, mail or webhook.
   const emailed = Boolean((email || recipient_user_id) && Deno.env.get("RESEND_API_KEY"));
-  let caller_hash: string | null = null;
+  const limits: { bucket: string; limit: number; refuse: (seconds: number) => Response }[] = [];
   if (asker_user_id) {
-    const account = { asker_user_id: "eq." + asker_user_id };
     const limit = hourlyLimit("CREATE_LIMIT_ACCOUNT", 120);
-    const wait = await secondsUntilCreateAllowed(account, limit);
-    if (wait) {
-      return tooMany(`This account reached the limit of ${limit} clarifications in one hour.`, wait);
-    }
-    const mailLimit = hourlyLimit("CREATE_LIMIT_EMAIL", 20);
-    const mailWait = emailed
-      ? await secondsUntilCreateAllowed({ ...account, emailed: "is.true" }, mailLimit)
-      : null;
-    if (mailWait) {
-      return tooMany(
-        `This account reached the limit of ${mailLimit} clarifications sent by email in one hour.`,
-        mailWait,
-        ", or share the link yourself",
-      );
+    limits.push({
+      bucket: "account:" + asker_user_id,
+      limit,
+      refuse: (wait) => tooMany(`This account reached the limit of ${limit} clarifications in one hour.`, wait),
+    });
+    if (emailed) {
+      const mailLimit = hourlyLimit("CREATE_LIMIT_EMAIL", 20);
+      limits.push({
+        bucket: "mail:" + asker_user_id,
+        limit: mailLimit,
+        refuse: (wait) =>
+          tooMany(
+            `This account reached the limit of ${mailLimit} clarifications sent by email in one hour.`,
+            wait,
+            ", or share the link yourself",
+          ),
+      });
     }
   } else {
     const address = await callerAddress(req);
-    caller_hash = await callerHash(address);
     const limit = hourlyLimit("CREATE_LIMIT_ANONYMOUS", 30);
-    const wait = await secondsUntilCreateAllowed({ caller_hash: "eq." + caller_hash }, limit);
-    if (wait) {
+    limits.push({
+      bucket: "address:" + await callerHash(address),
+      limit,
       // Callers with no known address share one count, so the reason must not blame one address.
-      return tooMany(
-        addressBucket(address) === "unknown"
-          ? `Callers with no API key reached their shared limit of ${limit} clarifications in one hour.`
-          : `This address reached the limit of ${limit} clarifications in one hour with no API key.`,
-        wait,
-        ", or use an API key",
-      );
+      refuse: (wait) =>
+        tooMany(
+          addressBucket(address) === "unknown"
+            ? `Callers with no API key reached their shared limit of ${limit} clarifications in one hour.`
+            : `This address reached the limit of ${limit} clarifications in one hour with no API key.`,
+          wait,
+          ", or use an API key",
+        ),
+    });
+    if (demo) {
+      limits.push({ bucket: "demo", limit: 60, refuse: () => json({ error: "try_it_rate_limited" }, 429) });
     }
   }
+  let refused;
+  try {
+    refused = await reserveCreate(limits);
+  } catch {
+    return json({ error: "db_error" }, 500);
+  }
+  if (refused) return limits[refused.index].refuse(refused.seconds);
   let hook: URL | null = null;
   let webhook_source: "none" | "buddy" | "secret" = "none";
   let perKey: string | undefined;
@@ -235,20 +249,6 @@ Deno.serve(async (req) => {
   const read_token_hash = await sha256hex(read_token);
   const sbUrl = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  if (demo) {
-    const since = new Date(Date.now() - 3600000).toISOString();
-    const cap = await fetch(
-      `${sbUrl}/rest/v1/grills?source=eq.try_it&created_at=gt.${encodeURIComponent(since)}&select=id`,
-      {
-        headers: { apikey: key, Authorization: `Bearer ${key}`, Prefer: "count=exact", Range: "0-59" },
-      },
-    );
-    if (!cap.ok) return json({ error: "db_error" }, 500);
-    const total = Number(cap.headers.get("content-range")?.split("/")[1]);
-    if ((Number.isFinite(total) ? total : (await cap.json()).length) >= 60) {
-      return json({ error: "try_it_rate_limited" }, 429);
-    }
-  }
   const ins = await fetch(`${sbUrl}/rest/v1/grills`, {
     method: "POST",
     headers: {
@@ -272,9 +272,6 @@ Deno.serve(async (req) => {
       parent_grill_id: body.parent_grill_id ?? null,
       buddy_id: buddy?.id ?? null,
       recipient_user_id,
-      // Both values are for the create limits only. No reply, webhook or event carries them.
-      ...(caller_hash ? { caller_hash } : {}),
-      ...(emailed ? { emailed } : {}),
       ...(demo ? { expires_at: new Date(Date.now() + 7200000).toISOString() } : {}),
     }),
   });

@@ -1,12 +1,15 @@
 // Test harness for the Edge Functions. It runs the real handlers with no database and no network.
 //
 // - An in-memory stand-in answers the Supabase REST and Auth calls that the functions make.
+//   It also stands in for the database function reserve_create. scripts/test-create-reservations.sh
+//   tests the real function on a real database.
 // - Every other request that goes through fetch is recorded in `outbound` and gets a 200.
 //   A webhook sent from a function secret is such a request, so `outbound` is the capture endpoint.
 // - A contact webhook does not use fetch. It resolves the host and opens its own connection.
 //   Run the tests with no network permission, and that path reports `webhook_status: "failed"`.
 //
 // Run: deno test --no-prompt --allow-env --allow-read supabase/functions/tests/
+import { createHmac } from "node:crypto";
 
 export const SUPABASE_URL = "https://db.test.example";
 export const SITE_URL = "https://site.test.example";
@@ -20,8 +23,10 @@ export const tables: Record<string, Row[]> = {};
 export const outbound: { url: string; method: string; headers: Headers; body: string }[] = [];
 // The status that an endpoint outside Supabase answers with. reset() puts it back to 200.
 export const outside = { status: 200 };
+// The status that the database answers a reservation with. Another value than 200 is a database failure.
+export const reservations = { status: 200 };
 const sessions = new Map<string, string>();
-const handlers = new Map<string, Handler>();
+const handlers = new Map<string, Promise<Handler>>();
 const background: Promise<unknown>[] = [];
 
 Deno.env.set("SUPABASE_URL", SUPABASE_URL);
@@ -39,19 +44,32 @@ export async function settle() {
 }
 
 export function reset() {
-  for (const name of ["grills", "api_keys", "grilling_buddies", "profiles", "user_notification_prefs"]) {
+  for (
+    const name of [
+      "grills",
+      "api_keys",
+      "grilling_buddies",
+      "profiles",
+      "user_notification_prefs",
+      "create_reservations",
+    ]
+  ) {
     tables[name] = [];
   }
   outbound.length = 0;
   outside.status = 200;
+  reservations.status = 200;
   background.length = 0;
   sessions.clear();
 }
 
+// The signature that a forwarder makes for an address: the time in seconds, a dot, and the HMAC of both.
+export const sign = (address: string, secret = FORWARD_SECRET, time = Math.floor(Date.now() / 1000)) =>
+  `${time}.${createHmac("sha256", secret).update(`${time}.${address}`).digest("hex")}`;
 // The headers that a trusted forwarder adds: the web app's /api hop, or the mcp function.
 export const forwarded = (address: string) => ({
   "x-grill-caller-address": address,
-  "x-grill-forward-secret": FORWARD_SECRET,
+  "x-grill-forward-signature": sign(address),
 });
 reset();
 
@@ -150,6 +168,36 @@ function rest(table: string, url: URL, init: { method: string; headers: Headers;
   return Response.json(found.slice(0, limit), { headers });
 }
 
+// The stand-in for the database function reserve_create. It runs in one step, as the real function
+// runs in one transaction: it counts the last hour in every bucket, then adds one row to each or to none.
+function reserve(init: { headers: Headers; body: string }) {
+  if (init.headers.get("authorization") !== "Bearer " + SERVICE_KEY) {
+    return Response.json({ message: "not the service role" }, { status: 401 });
+  }
+  if (reservations.status !== 200) {
+    return Response.json({ message: "the database failed" }, { status: reservations.status });
+  }
+  const { buckets, limits } = JSON.parse(init.body) as { buckets: string[]; limits: number[] };
+  const now = Date.now();
+  for (const [i, bucket] of buckets.entries()) {
+    const held = tables.create_reservations
+      .filter((row) => row.bucket === bucket && Date.parse(String(row.created_at)) > now - 3600000)
+      .map((row) => Date.parse(String(row.created_at)));
+    if (held.length >= limits[i]) {
+      const seconds = held.length ? Math.ceil((Math.min(...held) + 3600000 - now) / 1000) : 3600;
+      return Response.json({
+        allowed: false,
+        bucket,
+        retry_after_seconds: Math.max(1, Math.min(3600, seconds)),
+      });
+    }
+  }
+  for (const bucket of buckets) {
+    tables.create_reservations.push({ bucket, created_at: new Date(now).toISOString() });
+  }
+  return Response.json({ allowed: true });
+}
+
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const req = new Request(input, init);
@@ -165,6 +213,9 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const user = sessions.get((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
     return user ? Response.json({ id: user }) : Response.json({ message: "invalid token" }, { status: 401 });
   }
+  if (url.pathname === "/rest/v1/rpc/reserve_create") {
+    return reserve({ headers: req.headers, body: await req.text() });
+  }
   if (url.pathname.startsWith("/rest/v1/")) {
     return rest(url.pathname.slice("/rest/v1/".length), url, {
       method: req.method,
@@ -175,26 +226,37 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   return realFetch(req);
 };
 
-// Loads a function once and returns its request handler.
-export async function load(name: string): Promise<Handler> {
-  const loaded = handlers.get(name);
-  if (loaded) return loaded;
-  const serve = Deno.serve;
-  let handler: Handler | undefined;
-  // deno-lint-ignore no-explicit-any
-  (Deno as any).serve = (h: Handler) => {
-    handler = h;
-    return {};
-  };
-  try {
-    await import(`../${name}/index.ts`);
-  } finally {
-    // deno-lint-ignore no-explicit-any
-    (Deno as any).serve = serve;
+// Loads a function once and returns its request handler. Calls at the same moment share the one load.
+export function load(name: string): Promise<Handler> {
+  let loading = handlers.get(name);
+  if (!loading) {
+    loading = loadOnce(name);
+    handlers.set(name, loading);
   }
-  if (!handler) throw Error(`The ${name} function did not call Deno.serve`);
-  handlers.set(name, handler);
-  return handler;
+  return loading;
+}
+// One load at a time, because each load takes over Deno.serve for a moment.
+let loads: Promise<unknown> = Promise.resolve();
+function loadOnce(name: string): Promise<Handler> {
+  const next = loads.then(async () => {
+    const serve = Deno.serve;
+    let handler: Handler | undefined;
+    // deno-lint-ignore no-explicit-any
+    (Deno as any).serve = (h: Handler) => {
+      handler = h;
+      return {};
+    };
+    try {
+      await import(`../${name}/index.ts`);
+    } finally {
+      // deno-lint-ignore no-explicit-any
+      (Deno as any).serve = serve;
+    }
+    if (!handler) throw Error(`The ${name} function did not call Deno.serve`);
+    return handler;
+  });
+  loads = next.catch(() => {});
+  return next;
 }
 
 // Loads a file of the shared code, the same way as a function: at run time, after the test secrets are set.

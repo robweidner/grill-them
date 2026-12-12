@@ -1,7 +1,8 @@
 // The functions limit creation for each caller address, and they see this web app as the caller.
-// This app passes on the real caller address with FORWARD_SECRET, which the functions hold too.
+// This app passes on the real caller address and signs it with FORWARD_SECRET, which the functions hold too.
+// No request carries the secret itself. A signature is for one address, and the functions accept it for one minute.
 export const ADDRESS_HEADER = "x-grill-caller-address";
-export const SECRET_HEADER = "x-grill-forward-secret";
+export const SIGNATURE_HEADER = "x-grill-forward-signature";
 
 type Env = { VERCEL?: string; CALLER_ADDRESS_HEADER?: string; FORWARD_SECRET?: string };
 
@@ -14,15 +15,30 @@ export function trustedAddressHeader(env: Env) {
   return env.CALLER_ADDRESS_HEADER?.trim().toLowerCase() || null;
 }
 
+// The signature of an address: the time in whole seconds, a dot, and the HMAC-SHA256 of
+// "<time>.<address>" in hex. supabase/functions/_shared/backend.ts checks it in the same way.
+export async function signAddress(secret: string, address: string, time: number) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(`${time}.${address}`));
+  return `${time}.${Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
 // Replaces the two forwarding headers on a request to a create path.
 // A caller cannot send them through this app, because both are removed first on every request.
-export function setForwardHeaders(headers: Headers, env: Env) {
+export async function setForwardHeaders(headers: Headers, env: Env, now = Date.now()) {
   const name = trustedAddressHeader(env);
   const address = name ? headers.get(name)?.trim() : null;
   headers.delete(ADDRESS_HEADER);
-  headers.delete(SECRET_HEADER);
+  headers.delete(SIGNATURE_HEADER);
   if (env.FORWARD_SECRET && address) {
     headers.set(ADDRESS_HEADER, address);
-    headers.set(SECRET_HEADER, env.FORWARD_SECRET);
+    headers.set(SIGNATURE_HEADER, await signAddress(env.FORWARD_SECRET, address, Math.floor(now / 1000)));
   }
 }

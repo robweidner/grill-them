@@ -80,23 +80,41 @@ export async function notify(
 }
 
 // Create limits. Only the create path uses the code below. Reading and answering have no limit.
-const HOUR = 3600000;
 export const FORWARD_ADDRESS_HEADER = "x-grill-caller-address";
-export const FORWARD_SECRET_HEADER = "x-grill-forward-secret";
+export const FORWARD_SIGNATURE_HEADER = "x-grill-forward-signature";
+// A signature is good for this many seconds before and after its time.
+const FORWARD_SIGNATURE_SECONDS = 60;
 
-// The web app and the mcp function pass on a caller address. FORWARD_SECRET proves that they sent it.
-// The secret is its own value. It is never the service-role key.
-async function isForwarder(req: Request) {
-  const expected = Deno.env.get("FORWARD_SECRET");
-  const given = req.headers.get(FORWARD_SECRET_HEADER);
-  if (!expected || !given) return false;
-  // Compare digests, so the time taken does not show how much of the secret matched.
-  const digest = async (s: string) =>
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
-  const [a, b] = await Promise.all([digest(expected), digest(given)]);
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
+const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+const hmacKey = (secret: string, use: "sign" | "verify") =>
+  crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [use]);
+// The text that a forwarder signs: the time in whole seconds and the caller address.
+const signedText = (time: number, address: string) => new TextEncoder().encode(`${time}.${address}`);
+
+// The web app and the mcp function pass on a caller address. They sign it with FORWARD_SECRET.
+// No request carries the secret itself. It is its own value, and it is never the service-role key.
+// lib/cloud/caller-address.ts signs in the same way for the web app.
+async function signature(secret: string, address: string, time = Math.floor(Date.now() / 1000)) {
+  return `${time}.${hex(await crypto.subtle.sign("HMAC", await hmacKey(secret, "sign"), signedText(time, address)))}`;
+}
+
+// The forwarded address, when a forwarder signed it a short time ago. Otherwise nothing.
+// FORWARD_SECRET_PREVIOUS holds the old value while the operator changes the secret.
+async function forwardedAddress(req: Request) {
+  const address = req.headers.get(FORWARD_ADDRESS_HEADER)?.trim();
+  const [time, mac] = (req.headers.get(FORWARD_SIGNATURE_HEADER) ?? "").split(".");
+  if (!address || !/^\d{1,12}$/.test(time ?? "") || !/^[0-9a-f]{64}$/.test(mac ?? "")) return null;
+  if (Math.abs(Date.now() / 1000 - Number(time)) > FORWARD_SIGNATURE_SECONDS) return null;
+  const given = Uint8Array.from(mac.match(/../g)!, (pair) => parseInt(pair, 16));
+  for (const name of ["FORWARD_SECRET", "FORWARD_SECRET_PREVIOUS"]) {
+    const secret = Deno.env.get(name);
+    // verify compares in constant time.
+    if (
+      secret &&
+      await crypto.subtle.verify("HMAC", await hmacKey(secret, "verify"), given, signedText(Number(time), address))
+    ) return address;
+  }
+  return null;
 }
 
 // The address that the Supabase edge saw for this request.
@@ -109,17 +127,18 @@ function edgeAddress(_req: Request): string | null {
 }
 
 // The caller address: the forwarded one from a forwarder, otherwise the one that the edge saw.
-// A forwarded address without the secret is ignored, so a caller cannot choose its own address.
+// A forwarded address without a good signature is ignored, so a caller cannot choose its own address.
 export async function callerAddress(req: Request) {
-  if (await isForwarder(req)) return req.headers.get(FORWARD_ADDRESS_HEADER)?.trim() || null;
-  return edgeAddress(req);
+  return await forwardedAddress(req) ?? edgeAddress(req);
 }
 
 // The headers that a forwarder adds to its own request to the grill function.
 export async function forwardHeaders(req: Request): Promise<Record<string, string>> {
   const secret = Deno.env.get("FORWARD_SECRET");
   const address = await callerAddress(req);
-  return secret && address ? { [FORWARD_ADDRESS_HEADER]: address, [FORWARD_SECRET_HEADER]: secret } : {};
+  return secret && address
+    ? { [FORWARD_ADDRESS_HEADER]: address, [FORWARD_SIGNATURE_HEADER]: await signature(secret, address) }
+    : {};
 }
 
 // One counting bucket for each caller: the full IPv4 address, or the /64 of an IPv6 address.
@@ -151,20 +170,18 @@ export function addressBucket(address: string | null) {
   return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":") + "::/64";
 }
 
-// The stored value for a caller with no credential. The key changes each UTC day,
-// so a hash cannot be linked across days and the address cannot be read back from it.
-export async function callerHash(address: string | null, now = new Date()) {
+// The stored value for a caller with no credential: a keyed hash of the address bucket.
+// The address cannot be read back from it. The key has no date, so a count holds across midnight.
+// The database deletes the value when it is older than one hour.
+export async function callerHash(address: string | null) {
   const secret = Deno.env.get("CALLER_HASH_SECRET");
   if (!secret) throw Error("caller_hash_secret_missing");
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret + ":" + now.toISOString().slice(0, 10)),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await hmacKey(secret, "sign"),
+    new TextEncoder().encode(addressBucket(address)),
   );
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(addressBucket(address)));
-  return Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, "0")).join("");
+  return hex(mac);
 }
 
 // An hourly number from a function secret, or the default when the secret is unset or not a number.
@@ -174,26 +191,23 @@ export function hourlyLimit(name: string, fallback: number) {
   return raw && Number.isInteger(n) && n >= 0 ? n : fallback;
 }
 
-// Counts the creates in the last hour that match the filters.
-// Returns the seconds until the oldest one leaves the hour when the count is at the limit, otherwise null.
-export async function secondsUntilCreateAllowed(filters: Record<string, string>, limit: number) {
-  const url = new URL(base + "/rest/v1/grills");
-  url.search = new URLSearchParams({
-    ...filters,
-    created_at: "gt." + new Date(Date.now() - HOUR).toISOString(),
-    select: "created_at",
-    order: "created_at.asc",
-    limit: "1",
-  }).toString();
-  const r = await fetch(url, {
-    headers: { apikey: key, Authorization: "Bearer " + key, Prefer: "count=exact" },
+// Reserves one create in every bucket, or in none. The database counts the last hour and writes the
+// new rows in one transaction (reserve_create), so creates at the same moment cannot pass a limit together.
+// Returns nothing when the create is allowed. Otherwise returns the position of the first bucket
+// at its limit, and the whole seconds until that bucket has room again: at least 1, at most 3600.
+export async function reserveCreate(wanted: { bucket: string; limit: number }[]) {
+  const r = await fetch(base + "/rest/v1/rpc/reserve_create", {
+    method: "POST",
+    headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" },
+    body: JSON.stringify({ buckets: wanted.map((w) => w.bucket), limits: wanted.map((w) => w.limit) }),
     signal: AbortSignal.timeout(5000),
   });
   if (!r.ok) throw Error("db_error");
-  const total = Number(r.headers.get("content-range")?.split("/")[1]);
-  const [oldest] = await r.json();
-  if (!Number.isFinite(total)) throw Error("db_error");
-  if (total < limit) return null;
-  const wait = oldest ? Date.parse(oldest.created_at) + HOUR - Date.now() : HOUR;
-  return Math.min(3600, Math.max(1, Math.ceil(wait / 1000)));
+  const result = await r.json();
+  if (result?.allowed === true) return null;
+  const index = wanted.findIndex((w) => w.bucket === result?.bucket);
+  // An answer that is neither a clear yes nor a clear no allows nothing.
+  if (result?.allowed !== false || index < 0) throw Error("db_error");
+  const seconds = Math.ceil(Number(result.retry_after_seconds));
+  return { index, seconds: Number.isFinite(seconds) ? Math.min(3600, Math.max(1, seconds)) : 3600 };
 }

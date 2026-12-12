@@ -32,12 +32,12 @@
  * service refuses. After that check the address must wait up to one hour.
  * Use it on a test service only.
  *
- * The two create-limit columns are each requested alone. With the publishable
- * key the anonymous role has no grant on the table, so no column there can
- * succeed as a control. That refusal counts only when the database made it.
- * EVAL_SESSION_TOKEN adds the signed-in checks: the access token of a signed-in
- * test account reads one allowed column as the control, and then each of the
- * two columns must be refused. The script never prints the token.
+ * The create limits use one table and one database function. Each is requested
+ * with the publishable key, and the database must refuse both. A refusal counts
+ * only when the database made it. EVAL_SESSION_TOKEN adds the signed-in checks:
+ * the access token of a signed-in test account reads one allowed column of the
+ * clarifications as the control, and then the table and the function must be
+ * refused. The script never prints the token.
  */
 
 if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
@@ -53,9 +53,11 @@ const PUBLISHABLE =
 const TIMEOUT_MS = Number(process.env.EVAL_TIMEOUT_MS || 25000);
 const WEBHOOK_LABEL = process.env.EVAL_WEBHOOK_LABEL || "grok";
 const CREATE_LIMIT_CHECK = process.env.EVAL_CREATE_LIMIT === "1";
-// The two columns that hold the create limits. No reply may carry them.
-const LIMIT_COLUMNS = ["caller_hash", "emailed"];
-// A column of the same table that a signed-in account may read. It is the control for the two above.
+// The table and the function that hold the create limits. No reply may name them or a counting bucket.
+const LIMIT_TABLE = "create_reservations";
+const LIMIT_FUNCTION = "reserve_create";
+const LIMIT_WORDS = [LIMIT_TABLE, LIMIT_FUNCTION, "bucket"];
+// A column of the clarifications that a signed-in account may read. It is the control for the two above.
 const ALLOWED_COLUMN = "id";
 const SESSION_TOKEN = process.env.EVAL_SESSION_TOKEN || "";
 
@@ -651,14 +653,14 @@ async function main() {
     const status = res.json?.request_id
       ? await hit("GET", statusUrl(res.json.request_id, { r: res.json.read_token }))
       : { status: 0, ms: 0, error: true, text: "skipped: create failed" };
-    const leaked = LIMIT_COLUMNS.filter((name) => (res.text || "").includes(name) || (status.text || "").includes(name));
+    const leaked = LIMIT_WORDS.filter((name) => (res.text || "").includes(name) || (status.text || "").includes(name));
     const hidden = !res.error && res.status === 201 && !status.error && status.status === 200 && !leaked.length;
     record(
-      "create and status replies carry no create-limit column",
+      "create and status replies name no create-limit table, function or bucket",
       "POST /api/grill, GET /api/status?id=&r=",
       status,
       hidden,
-      hidden ? `neither reply has ${LIMIT_COLUMNS.join(" or ")}` : leaked.length ? `found ${leaked.join(", ")}` : snippet(status.text || res.text),
+      hidden ? `neither reply has ${LIMIT_WORDS.join(" or ")}` : leaked.length ? `found ${leaked.join(", ")}` : snippet(status.text || res.text),
     );
   }
 
@@ -1025,12 +1027,23 @@ async function main() {
   }
 
   {
-    // One column in each request, on one request path for the control and for the two refusals.
-    const readColumn = (column, token) =>
-      hit("GET", `${SB_URL}/rest/v1/grills?select=${column}&limit=1`, {
+    // The table and the function of the create limits, each with the publishable key and then with a session.
+    const readColumn = (table, column, token) =>
+      hit("GET", `${SB_URL}/rest/v1/${table}?select=${column}&limit=1`, {
         headers: { apikey: PUBLISHABLE, authorization: `Bearer ${token}`, accept: "application/json" },
       });
-    // The database refuses a column with the code 42501. A gateway that refuses the key answers
+    // A call that the database allows would hold one place in a bucket that only this script names.
+    const reserve = (token) =>
+      hit("POST", `${SB_URL}/rest/v1/rpc/${LIMIT_FUNCTION}`, {
+        headers: {
+          apikey: PUBLISHABLE,
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify({ buckets: [`eval:${MARKER}`], limits: [1] }),
+      });
+    // The database refuses with the code 42501. A gateway that refuses the key answers
     // with no such code, so a bad key cannot pass as a refusal.
     const refusedByDatabase = (res) =>
       !res.error &&
@@ -1038,13 +1051,17 @@ async function main() {
       !Array.isArray(res.json) &&
       (res.json?.code === "42501" || /permission denied/i.test(String(res.json?.message ?? "")));
     const refusal = (res) => `${res.status} ${snippet(res.json?.message || res.json?.code || "refused", 80)}`;
+    const requests = [
+      [`read the create-limit table ${LIMIT_TABLE}`, `GET /rest/v1/${LIMIT_TABLE}?select=bucket`, (token) => readColumn(LIMIT_TABLE, "bucket", token)],
+      [`call the create-limit function ${LIMIT_FUNCTION}`, `POST /rest/v1/rpc/${LIMIT_FUNCTION}`, reserve],
+    ];
 
-    for (const column of LIMIT_COLUMNS) {
-      const res = await readColumn(column, PUBLISHABLE);
+    for (const [what, endpoint, request] of requests) {
+      const res = await request(PUBLISHABLE);
       const pass = refusedByDatabase(res);
       record(
-        `anon REST cannot read the create-limit column ${column}`,
-        `GET /rest/v1/grills?select=${column} (publishable key)`,
+        `anon REST cannot ${what}`,
+        `${endpoint} (publishable key)`,
         res,
         pass,
         pass ? refusal(res) : `not a refusal by the database: ${snippet(res.text)}`,
@@ -1052,7 +1069,7 @@ async function main() {
     }
 
     if (SESSION_TOKEN) {
-      const control = await readColumn(ALLOWED_COLUMN, SESSION_TOKEN);
+      const control = await readColumn("grills", ALLOWED_COLUMN, SESSION_TOKEN);
       const works = !control.error && control.status === 200 && Array.isArray(control.json);
       record(
         "signed-in REST reads an allowed column of grills (control)",
@@ -1061,12 +1078,12 @@ async function main() {
         works,
         works ? `200 with ${control.json.length} row(s)` : snippet(control.text),
       );
-      for (const column of LIMIT_COLUMNS) {
-        const res = await readColumn(column, SESSION_TOKEN);
+      for (const [what, endpoint, request] of requests) {
+        const res = await request(SESSION_TOKEN);
         const pass = works && refusedByDatabase(res);
         record(
-          `signed-in REST cannot read the create-limit column ${column}`,
-          `GET /rest/v1/grills?select=${column} (session token)`,
+          `signed-in REST cannot ${what}`,
+          `${endpoint} (session token)`,
           res,
           pass,
           pass
@@ -1466,7 +1483,7 @@ async function main() {
   console.log("");
   console.log(`${rows.length - failed.length} passed, ${failed.length} failed, ${rows.length} total`);
   if (!SESSION_TOKEN) {
-    console.log("Not run: the signed-in checks on the create-limit columns. Set EVAL_SESSION_TOKEN to run them.");
+    console.log("Not run: the signed-in checks on the create-limit table and function. Set EVAL_SESSION_TOKEN to run them.");
   }
   if (failed.length) {
     console.log("");
