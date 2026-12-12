@@ -6,34 +6,68 @@
 # It also makes the three Supabase roles for the time of the test when the server does not have them.
 # It needs psql and a role that can create databases and roles.
 #
-# Give the server with the standard variables of psql. The host must be this machine:
+# Give the server with the standard variables of psql. PGHOST is required, and it must be this machine:
 #
 #   PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres scripts/test-create-reservations.sh
 #
-# Never point it at a deployed project. It refuses a host that is not local.
+# Never point it at a deployed project. The script has two guards:
+#
+#   1. Before it opens a session, it reads the connection settings. PGHOST must be 127.0.0.1, ::1,
+#      localhost or a socket directory. PGHOSTADDR must be unset or a loopback address. PGSERVICE and
+#      PGSERVICEFILE must be unset, because a service file can name another host.
+#   2. In every session, the first statement asks the server for the address of its end of the
+#      connection. The session stops before the next statement when that address is not a loopback
+#      address and not a socket. Each create and each drop runs after this statement, in the same session.
+#
+# Limit: a tunnel or a proxy on this machine that passes the connection to another machine can look
+# local to both guards. Do not run the script while such a tunnel listens on the port that you give.
 
 set -euo pipefail
 
+refuse() {
+  echo "Refused: $1" >&2
+  exit 2
+}
+
+# Guard 1: the connection settings, before any session.
+case "${PGHOST:-}" in
+  127.0.0.1 | ::1 | localhost | /*) ;;
+  "") refuse "PGHOST is not set. Set it to 127.0.0.1, ::1, localhost or a socket directory." ;;
+  *) refuse "the host \"$PGHOST\" is not this machine." ;;
+esac
+case "${PGHOSTADDR:-}" in
+  "" | 127.0.0.1 | ::1) ;;
+  *) refuse "PGHOSTADDR is \"$PGHOSTADDR\", which is not a loopback address. Unset it." ;;
+esac
+[ -z "${PGSERVICE:-}" ] || refuse "PGSERVICE is set. A service can name another host. Unset it."
+[ -z "${PGSERVICEFILE:-}" ] || refuse "PGSERVICEFILE is set. A service file can name another host. Unset it."
+
 here="$(cd "$(dirname "$0")" && pwd)"
-migration="${MIGRATION_FILE:-$here/../supabase/migrations/20261211231806_grills_create_limits.sql}"
+migration="${MIGRATION_FILE:-$here/../supabase/migrations/20261212190511_create_reservations.sql}"
 db="create_limits_test_$$"
 out="$(mktemp -d)"
 made_roles=()
 
-admin() { psql -X -q -At -v ON_ERROR_STOP=1 -d postgres "$@"; }
-sql() { psql -X -q -At -v ON_ERROR_STOP=1 -d "$db" "$@"; }
+# Guard 2: the first statement of every session. It raises an error when the server's end of the
+# connection is not on this machine, and ON_ERROR_STOP then ends the session before the next statement.
+# inet_server_addr() is null on a socket connection.
+guard="do \$\$ begin
+  if inet_server_addr() is not null
+    and not (inet_server_addr() <<= inet '127.0.0.0/8' or inet_server_addr() = inet '::1')
+  then
+    raise exception 'Refused: the server end of this connection is %, which is not this machine.', inet_server_addr();
+  end if;
+end \$\$"
+
+# psql runs the options -c and -f in order, in one session. The guard is always the first.
+admin() { psql -X -q -At -v ON_ERROR_STOP=1 -d postgres -c "$guard" "$@"; }
+sql() { psql -X -q -At -v ON_ERROR_STOP=1 -d "$db" -c "$guard" "$@"; }
 # One reservation as the service role, the way the functions make it.
 reserve() { sql -c "set role service_role; select public.reserve_create(array[$1], array[$2]);"; }
 held() { sql -c "select count(*) from public.create_reservations where bucket = '$1'"; }
 
+# The first session makes nothing. It fails here when the server is not on this machine.
 host="$(admin -c '\echo :HOST')"
-case "$host" in
-  127.0.0.1 | localhost | ::1 | /*) ;;
-  *)
-    echo "Refused: the host \"$host\" is not this machine." >&2
-    exit 2
-    ;;
-esac
 
 cleanup() {
   admin -c "drop database if exists $db with (force)" >/dev/null 2>&1 || true
@@ -72,7 +106,7 @@ for role in anon authenticated service_role; do
 done
 admin -c "create database $db"
 # The migration names the job scheduler. This stand-in keeps what the migration schedules.
-sql <<'SQL'
+sql -f - <<'SQL'
 create schema cron;
 create table cron.job (jobname text primary key, schedule text not null, command text not null);
 create function cron.schedule(job_name text, schedule text, command text) returns bigint language sql as $$
