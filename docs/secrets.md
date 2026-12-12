@@ -112,13 +112,17 @@ doppler run -- npm run dev
 
 A sync starts when you create it. Doppler's Supabase page says that the secrets sync immediately. Compare the names first.
 
-1. List the names in the branch config. The list of a branch config includes the names from `prd`.
+Do the comparison one time for each sync. Use the config that the sync reads and the destination that the sync writes.
 
-   ```bash
-   doppler secrets --only-names --project grill-them --config prd_supabase
-   ```
+| Sync | Names in the Doppler config | Names at the destination |
+| --- | --- | --- |
+| Supabase | `doppler secrets --only-names --project grill-them --config prd_supabase` | `supabase secrets list` |
+| Vercel | `doppler secrets --only-names --project grill-them --config prd_vercel` | The settings of the Vercel project, Production environment |
 
-2. List the names at the destination. Use `supabase secrets list` for Supabase. Use the project settings for Vercel.
+The list of a branch config includes the names from `prd`.
+
+1. List the names in the Doppler config of the sync.
+2. List the names at the destination of the same sync.
 3. Write the owner of each name at the destination. The owner is Doppler, a platform or integration, or a person who set the name by hand.
 4. Find each name that is in the two lists. Expect the sync to replace the value at the destination with the value from Doppler.
 5. Give each name one owner. If Doppler owns the name, make sure that Doppler holds the correct value. If Doppler does not own the name, remove the name from the Doppler config before you create the sync.
@@ -133,27 +137,53 @@ Delete the values at the destination only as a separate decision, when you want 
 
 ## Add a name
 
+When a sync is active, a name that you save in Doppler goes to the destination. Check the destination before you add the name.
+
 1. Find the side that reads the name. Select the config from the layout above.
-2. Enter the value in the Doppler dashboard.
-3. Wait for the sync. If the web app reads the name, deploy the web app again.
-4. Check the name at the destination.
-5. Add the name to the table on this page in the same pull request as the code that reads it.
+2. Find each destination that the config reaches. `prd_supabase` reaches Supabase. `prd_vercel` reaches Vercel. `prd` reaches the two destinations.
+3. List the names at each of those destinations. The table in [Before you create a sync](#before-you-create-a-sync) shows how.
+4. If the name is at a destination already, find its owner. Expect the sync to replace that value with the value from Doppler. Continue only if Doppler must own the name. If a platform or a person owns it, stop.
+5. Enter the value in the Doppler dashboard.
+6. Wait for the sync. If the web app reads the name, deploy the web app again.
+7. Check the name at the destination.
+8. Add the name to the table on this page in the same pull request as the code that reads it.
 
 Do not enter a value with the Doppler CLI. `doppler secrets set` reads the value as normal terminal input. Doppler's documentation says that this keeps the value out of the shell history. It does not say that the terminal hides the value. The terminal can show the value while you type or paste it. A recording of the terminal or of the screen can keep it. Without `--silent`, the command also prints the value when it finishes.
 
 ## Rotate a value
 
-Do not cancel the old value until the checks in step 6 pass. A config that still holds the old value stops working when you cancel it.
+Do not cancel the old value before step 8. A config that still holds the old value stops working when you cancel it.
 
 1. Make the new value at its source. Keep the old value active.
-2. In the Doppler dashboard, find each config that holds the name. Look in `prd` and in the two branch configs. Look in `dev` and `stg` too, if they use the same credential.
-3. Find out if a branch config holds its own value for the name. A change in `prd` does not reach a branch config that holds its own value. Doppler's page on [comparing secrets](https://docs.doppler.com/docs/comparing-secrets) says that a row with an inherited value shows the source config.
-4. Enter the new value in each config that holds its own value for the name.
-5. If the web app reads the name, deploy the web app again.
-6. Check each destination that reads the name:
-   - At Supabase, the digest of the name must change. If the digest is the same, a config still holds the old value. Go back to step 2.
-   - At Vercel, a name check cannot show that the new value arrived. A person must use the feature that reads the name, on the new deployment, and see that it works.
-7. Cancel the old value at its source.
+2. In the Doppler dashboard, find each config that holds its own value for the name. Look in `prd`, in the two branch configs, and in `dev` and `stg`. A change in `prd` reaches a branch config only when the branch config has no value of its own. Doppler's page on [comparing secrets](https://docs.doppler.com/docs/comparing-secrets) says that a row with an inherited value shows the source config.
+3. For each config with its own value, confirm that the value is the credential that you retire. A branch config can hold a different credential for the same name on purpose. A person who can view the values in Doppler confirms this. Do not change a config that this person did not confirm.
+4. If a config that you will change reaches Supabase, record the digest of the name at Supabase now. This is the baseline. Take it before you change Doppler.
+5. Enter the new value in each confirmed config. Leave the other configs as they are.
+6. If the web app gets the name from a config that you changed, deploy the web app again.
+7. Get evidence that each destination that you changed holds the new value:
+   - At Supabase, compare the digest with the baseline. A different digest shows that a new value arrived. If the digest is the same, read [If the digest did not change](#if-the-digest-did-not-change).
+   - At Vercel there is no digest. A feature that works is not evidence, because the old value still works. Use evidence that belongs to the new value. For example, the issuer shows that the new key was used after the new deployment.
+   - If the issuer gives no such evidence, read [If the issuer shows no use of the new value](#if-the-issuer-shows-no-use-of-the-new-value).
+8. Cancel the old value at its source. Then use the features that read the name, on each side. A config that you did not change can still hold the old value.
+
+### If the digest did not change
+
+A digest that is the same as the baseline has three possible causes. Do not cancel the old value until you know the cause.
+
+- The sync is late. Wait, then list the names again.
+- The sync failed. Look at the sync in the Doppler dashboard.
+- The config that the sync reads did not change. Look at the logs of that config in Doppler. A branch config with its own value does not get a change from `prd`.
+
+### If the issuer shows no use of the new value
+
+Some issuers do not show which key was used. Then you have no evidence that belongs to the new value. Write this in your record of the rotation.
+
+Use this fallback:
+
+1. A person selects the time to cancel the old value. Select a time when that person can watch the feature.
+2. Before that time, make sure that you can restore the feature. To restore, you make one more new value at the source, enter it in each confirmed config and deploy the web app again.
+3. Cancel the old value at the selected time. Use the feature immediately.
+4. If the feature fails, restore it.
 
 ## Remove a name
 
@@ -164,15 +194,17 @@ Do not cancel the old value until the checks in step 6 pass. A config that still
 
 ## Check a sync without reading values
 
-- In Doppler, the dashboard lists each sync. This command prints names only:
+Check each sync with its own config and its own destination. The table in [Before you create a sync](#before-you-create-a-sync) gives the two pairs.
+
+- In Doppler, the dashboard lists each sync. This command prints the names of one config. Use `prd_supabase` for the Supabase sync and `prd_vercel` for the Vercel sync:
 
   ```bash
   doppler secrets --only-names --project grill-them --config prd_supabase
   ```
 
-- At Supabase, `supabase secrets list` prints each name with a digest. Compare the names with the Doppler list. A digest changes when the value changes.
-- At Vercel, the project settings list the variable names for each environment. A name in that list shows that the variable is there. It does not show which value the variable holds. Do not run `vercel env pull`. It writes the values to a file.
-- Then use the feature that reads the name, on your own deployment. This is the only check that shows that a value is correct.
+- At Supabase, `supabase secrets list` prints each name with a digest. Compare the names with the list from `prd_supabase`. A digest changes when the value changes.
+- At Vercel, the project settings list the variable names for each environment. Compare the names with the list from `prd_vercel`. A name in that list shows that the variable is there. It does not show which value the variable holds. Do not run `vercel env pull`. It writes the values to a file.
+- Then use the feature that reads the name, on your own deployment. A feature that fails shows that a value is wrong. During a rotation, a feature that works does not show which value the host holds. See [Rotate a value](#rotate-a-value).
 
 Do not run `doppler secrets` without `--only-names`. Do not run `doppler secrets download`. Both print values.
 
