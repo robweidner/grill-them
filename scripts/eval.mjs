@@ -6,6 +6,10 @@
  *   BASE_URL=https://grillthem.app node scripts/eval.mjs
  *   CLARIFY_URL=https://pleaseclarify.com node scripts/eval.mjs
  *
+ * Each run needs EVAL_LIVE=1 or --live. The eval reads from and writes to the hosted site and
+ * the hosted Supabase project, even with a local BASE_URL. Without the opt-in it contacts
+ * nothing, says so, and exits.
+ *
  * The Please Clarify host checks run against CLARIFY_URL when it is set. Against a
  * local BASE_URL they send the Host header pleaseclarify.com instead. Otherwise
  * they are skipped and the summary says so.
@@ -17,6 +21,12 @@
  * Zero dependencies. Talks only to the deployed site and the public
  * Supabase REST API. It does not edit schema or application code.
  */
+
+if (process.env.EVAL_LIVE !== "1" && !process.argv.includes("--live")) {
+  console.log("Live eval not run. It reads from and writes to the hosted site and Supabase project.");
+  console.log("Set EVAL_LIVE=1 or pass --live to run it. No request was sent.");
+  process.exit(0);
+}
 
 const BASE = (process.env.BASE_URL || "https://grillthem.app").replace(/\/$/, "");
 const SB_URL = (process.env.SUPABASE_URL || "https://zllvbbqyylomeqqpyllu.supabase.co").replace(/\/$/, "");

@@ -7,9 +7,10 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./lib/core/adapters/ts-resolve.mjs --test lib/core/adapters/adapters.test.ts",
+    "test": "node --import ./lib/core/adapters/ts-resolve.mjs --test lib/core/adapters/adapters.test.ts lib/cloud/domains.test.ts",
     "check": "npm run typecheck && npm test",
-    "test:hosts": "node scripts/host-fixture.mjs"
+    "test:hosts": "node scripts/host-fixture.mjs",
+    "test:hosts:redirect": "node scripts/host-fixture.mjs --redirect-on"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

@@ -1,8 +1,10 @@
 // Local production check for the two hosts. Run it after `npm run build`:
-//   npm run test:hosts
+//   npm run test:hosts            (redirect switch off: CLARIFY_REDIRECT_ORIGIN unset)
+//   npm run test:hosts:redirect   (redirect switch on: CLARIFY_REDIRECT_ORIGIN=https://pleaseclarify.com)
 // It starts `next start` on a free local port, asks for each route with a grillthem.app or a
 // pleaseclarify.com Host header, and does that once as plain HTTP and once as a TLS-terminating proxy
-// would (x-forwarded-proto: https). It calls no hosted service, and it leaves CLARIFY_REDIRECT_ORIGIN unset.
+// would (x-forwarded-proto: https). It also sends look-alike hosts, which must never redirect.
+// It calls no hosted service.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { request } from "node:http";
@@ -11,6 +13,10 @@ import { createServer } from "node:net";
 const GRILL = "grillthem.app";
 const CLARIFY = "pleaseclarify.com";
 const PROTOS = ["http", "https"];
+const REDIRECT_ON = process.argv.includes("--redirect-on");
+const PC_HOME = "https://pleaseclarify.com/?utm_source=x";
+const LOOK_ALIKES = ["pleaseclarify.com.evil.example", "evil-pleaseclarify.com", "pleaseclarify.com:8443",
+  "grillthem.app.evil.example", "evil-grillthem.app", "grillthem.app:8443"];
 
 const port = await new Promise((resolve) => {
   const probe = createServer().listen(0, "127.0.0.1", () => {
@@ -20,7 +26,9 @@ const port = await new Promise((resolve) => {
 });
 
 const env = { ...process.env, PORT: String(port), NODE_ENV: "production" };
-delete env.CLARIFY_REDIRECT_ORIGIN;
+if (REDIRECT_ON) env.CLARIFY_REDIRECT_ORIGIN = "https://pleaseclarify.com";
+else delete env.CLARIFY_REDIRECT_ORIGIN;
+console.log(`redirect switch ${REDIRECT_ON ? "on" : "off"}`);
 const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(port), "-H", "127.0.0.1"], { env, stdio: ["ignore", "pipe", "pipe"] });
 let serverLog = "";
 server.stdout.on("data", (d) => (serverLog += d));
@@ -111,7 +119,9 @@ try {
       `status ${home.status}, brand ${home.headers["x-brand-variant"]}, og:image ${metaOf(homeHtml, "property", "og:image")}, twitter:image ${metaOf(homeHtml, "name", "twitter:image")}`);
     const legacy = await get(GRILL, proto, "/clarify?utm_source=x");
     const legacyHtml = legacy.body.toString();
-    check(`${tag(GRILL, "/clarify")} stays on grillthem.app with the redirect switch off`, legacy.status === 200
+    if (REDIRECT_ON) check(`${tag(GRILL, "/clarify")} redirects to ${PC_HOME} with the redirect switch on`,
+      legacy.status === 308 && legacy.headers.location === PC_HOME, `status ${legacy.status}, location ${legacy.headers.location}`);
+    else check(`${tag(GRILL, "/clarify")} stays on grillthem.app with the redirect switch off`, legacy.status === 200
       && legacy.headers["x-brand-variant"] === "please-clarify" && canonicalOf(legacyHtml) === "https://grillthem.app/clarify",
       `status ${legacy.status}, location ${legacy.headers.location}, canonical ${canonicalOf(legacyHtml)}`);
     const app = await get(GRILL, proto, "/app");
@@ -120,18 +130,22 @@ try {
       && /^https:\/\/grillthem\.app\/opengraph-image(\?|$)/.test(metaOf(appHtml, "property", "og:image") ?? ""),
       `status ${app.status}, og:image ${metaOf(appHtml, "property", "og:image")}`);
 
-    // Please Clarify pages: the home page carries its own address, and /clarify moves to it on the same host.
+    // Please Clarify pages: the home page carries its own address, and /clarify moves to it at the fixed origin.
     const pcHome = await get(CLARIFY, proto, "/");
     const pcHtml = pcHome.body.toString();
     check(`${tag(CLARIFY, "/")} is the Please Clarify home`, pcHome.status === 200 && canonicalOf(pcHtml) === "https://pleaseclarify.com"
       && metaOf(pcHtml, "property", "og:image") === "https://pleaseclarify.com/clarify/social-card",
       `status ${pcHome.status}, canonical ${canonicalOf(pcHtml)}, og:image ${metaOf(pcHtml, "property", "og:image")}`);
     const pcAlias = await get(CLARIFY, proto, "/clarify?utm_source=x");
-    const location = pcAlias.headers.location ?? "";
-    const target = new URL(location, `https://${CLARIFY}`);
-    check(`${tag(CLARIFY, "/clarify")} redirects to the home page on the same host`, pcAlias.status === 308
-      && target.host === CLARIFY && target.pathname === "/" && target.search === "?utm_source=x" && !/127\.0\.0\.1|localhost/.test(location),
-      `status ${pcAlias.status}, location ${location}`);
+    check(`${tag(CLARIFY, "/clarify")} redirects to ${PC_HOME}`, pcAlias.status === 308 && pcAlias.headers.location === PC_HOME,
+      `status ${pcAlias.status}, location ${pcAlias.headers.location}`);
+
+    // Look-alike and ported hosts never redirect, so they can never become a redirect destination.
+    for (const host of LOOK_ALIKES) {
+      const res = await get(host, proto, "/clarify?utm_source=x");
+      check(`${tag(host, "/clarify")} does not redirect`, res.status < 300 || res.status >= 400 ? !res.headers.location : false,
+        `status ${res.status}, location ${res.headers.location}`);
+    }
   }
 
   // The image bytes do not depend on the forwarded protocol.

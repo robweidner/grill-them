@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { supabaseBrowser } from "@/lib/supabase";
+import { SITE, supabaseBrowser } from "@/lib/supabase";
 
 // "light" is for the Please Clarify paper canvas: one quiet outlined pill in both sizes.
 export default function SignInButton({ variant = "nav", label = "Sign in with Google", theme = "dark" }: { variant?: "nav" | "hero"; label?: string; theme?: "dark" | "light" }) {
@@ -18,9 +18,12 @@ export default function SignInButton({ variant = "nav", label = "Sign in with Go
   if (signedIn) return <a href="/app" className={base}>Open app</a>;
 
   async function signIn() {
+    // Start sign-in only on an origin that SITE allows. Anywhere else, do nothing.
+    const origin = window.location.origin;
+    if (SITE(origin) !== origin) return;
     await supabaseBrowser().auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: { redirectTo: `${origin}/auth/callback` },
     });
   }
   return (
